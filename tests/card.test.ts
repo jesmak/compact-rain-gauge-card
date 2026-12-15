@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { amountText, fitCard } from "../src/compact-rain-gauge-card";
+import { amountText, bareAmount } from "../src/compact-rain-gauge-card";
 import type { CompactRainGaugeCard } from "../src/compact-rain-gauge-card";
 import type { CompactRainGaugeCardEditor } from "../src/editor";
 import type { HomeAssistant } from "../src/hass";
@@ -70,43 +70,6 @@ function root(element: CompactRainGaugeCard): ShadowRoot {
     return element.shadowRoot;
 }
 
-let content: HTMLElement;
-/** How many parts the fitting has left out so far. */
-const hidden = () => [...content.classList].filter((name) => name.startsWith("hide-")).length;
-
-/**
- * A card's inside with made-up sizes: the card's height, the content's, the height the figures get, and the
- * height their labels need.
- */
-function layout(sizes: { card: number; content: () => number; figures?: () => number; need?: number; gauge?: number }): {
-    content: HTMLElement;
-    gauge: HTMLElement;
-} {
-    content = document.createElement("div");
-    const gauge = document.createElement("div");
-    gauge.className = "gauge";
-    const figures = document.createElement("div");
-    figures.className = "figures";
-    gauge.append(figures);
-    content.append(gauge);
-    // Styles are only computed for what is in the document.
-    document.body.append(content);
-    const box = (element: HTMLElement, client: () => number, scroll: () => number) => {
-        Object.defineProperty(element, "clientHeight", { get: client, configurable: true });
-        Object.defineProperty(element, "scrollHeight", { get: scroll, configurable: true });
-    };
-    const given = sizes.figures ?? (() => 76);
-    const need = () => (gauge.classList.contains("short") ? 36 : (sizes.need ?? 76));
-    box(content, () => sizes.card, sizes.content);
-    box(
-        gauge,
-        () => sizes.gauge ?? given(),
-        () => sizes.gauge ?? given(),
-    );
-    box(figures, given, () => Math.max(need(), given()));
-    return { content, gauge };
-}
-
 function fillTop(element: CompactRainGaugeCard): number {
     const style = root(element).querySelector(".level")?.getAttribute("style") ?? "";
     return Number(/translateY\(([-\d.]+)px\)/.exec(style)?.[1]);
@@ -124,10 +87,8 @@ describe("the gauge", () => {
     it("shows the total and the rate, with their labels", async () => {
         const element = await card(hass(), { hourly_rate_entity: RATE });
         expect(texts(element)).toEqual(["10 mm", "0.4 mm/h"]);
-        const labels = [...root(element).querySelectorAll(".figure .label")].map(
-            (node) => node.querySelector(".long")?.textContent ?? node.textContent,
-        );
-        expect(labels).toEqual(["Total", "Rate"]);
+        const labels = [...root(element).querySelectorAll(".label")].map((node) => node.textContent);
+        expect(labels).toEqual(["Rainfall", "Rate"]);
     });
 
     it("shows only the total without a rate sensor", async () => {
@@ -135,8 +96,8 @@ describe("the gauge", () => {
     });
 
     it("fills the drop in proportion to the full level", async () => {
-        // The fill rises from y 126 (empty) to y 4 (full): a quarter full is a quarter of the way.
-        expect(fillTop(await card(hass("10")))).toBeCloseTo(126 - 0.25 * 122);
+        // The fill rises from y 126 (empty) to y 4 (full): half full is half of the way.
+        expect(fillTop(await card(hass("10")))).toBeCloseTo(126 - 0.5 * 122);
         expect(fillTop(await card(hass("10"), { max_level: 10 }))).toBeCloseTo(4);
         expect(fillTop(await card(hass("0")))).toBeCloseTo(126);
     });
@@ -147,18 +108,14 @@ describe("the gauge", () => {
         expect(texts(element)).toEqual(["—"]);
     });
 
-    it("takes its own language and colours", async () => {
-        const element = await card(hass("10", "0", "en"), {
-            language: "fi",
+    it("speaks the viewer's language, whatever an old language option says, and takes its own colours", async () => {
+        const element = await card(hass("10", "0", "fi"), {
+            language: "en",
             hourly_rate_entity: RATE,
             fill_drop_colour: "teal",
             border_colour: "rgba(255,255,255,.1)",
         });
-        const labels = [...root(element).querySelectorAll(".figure .label")].map(
-            (node) => node.querySelector(".long")?.textContent ?? node.textContent,
-        );
-        expect(labels).toEqual(["Kokonaiskertymä", "Voimakkuus"]);
-        expect(root(element).querySelector(".total .brief")?.textContent).toBe("Kertymä");
+        expect([...root(element).querySelectorAll(".label")].map((node) => node.textContent)).toEqual(["Sademäärä", "Voimakkuus"]);
         const style = root(element).querySelector("ha-card")?.getAttribute("style");
         expect(style).toContain("--rain-gauge-fill-color: teal");
         expect(style).toContain("--rain-gauge-outline-color: rgba(255,255,255,.1)");
@@ -206,125 +163,55 @@ describe("the gauge", () => {
 });
 
 describe("the size of the card", () => {
-    it("asks for half a sections row width and two rows, and works down to a quarter and one row", async () => {
-        expect((await card(hass())).getGridOptions()).toEqual({
-            columns: 6,
-            rows: 2,
-            min_columns: 3,
-            min_rows: 1,
-        });
-    });
-
-    it("asks for a row more for the totals and for each chart", async () => {
-        const element = await card(hass(), {
-            hourly_rate_entity: RATE,
-            show_daily_chart: true,
-            show_rate_chart: true,
-        });
-        expect(element.getGridOptions().rows).toBe(4);
-        element.setConfig({ type: "custom:compact-rain-gauge-card", entity: RAIN, show_week: true } as never);
-        expect(element.getGridOptions().rows).toBe(3);
-    });
+    const everything = { hourly_rate_entity: RATE, show_totals: true, show_daily_chart: true, show_rate_chart: true };
 
     it.each([
-        ["automatic rows in a sections view", "grid", { grid_options: { rows: "auto" } }, "height: 248px"],
-        ["the older layout options' automatic rows in a sections view", "grid", { layout_options: { grid_rows: "auto" } }, "height: 248px"],
-        ["no rows given in a sections view", "grid", {}, "height: 248px"],
-        ["a number of rows in a sections view", "grid", { grid_options: { rows: 3 } }, ""],
-        ["a masonry view", undefined, { grid_options: { rows: "auto" } }, ""],
-    ])("is as tall as its own rows with %s, and otherwise fills the space it gets", async (_name, layout, extra, height) => {
-        const element = document.createElement("compact-rain-gauge-card") as CompactRainGaugeCard;
-        element.setConfig({
-            type: "custom:compact-rain-gauge-card",
-            entity: RAIN,
-            hourly_rate_entity: RATE,
-            show_daily_chart: true,
-            show_rate_chart: true,
-            ...extra,
-        } as never);
-        element.hass = hass();
-        element.layout = layout;
-        document.body.append(element);
-        await element.updateComplete;
-        const style = root(element).querySelector("ha-card")?.getAttribute("style") ?? "";
-        expect(style.split("; ").find((part) => part.startsWith("height")) ?? "").toBe(height);
-    });
-
-    it("leaves out the rate chart first, then the daily one, then the extra totals, until the rest fits", () => {
-        const charts = layout({ card: 200, content: () => 300 - hidden() * 60 }).content;
-        fitCard(charts);
-        expect([...charts.classList]).toEqual(["hide-rate-chart", "hide-daily-chart"]);
-
-        const everything = layout({ card: 200, content: () => 300 - hidden() * 40 }).content;
-        fitCard(everything);
-        expect([...everything.classList]).toEqual(["hide-rate-chart", "hide-daily-chart", "hide-extras"]);
-    });
-
-    it("leaves out a part rather than squeeze the drop out of its labels", () => {
-        // Everything fits, but the figures only get the height their labels need once the rate chart is out.
-        const { content, gauge } = layout({
-            card: 200,
-            content: () => 200,
-            figures: () => (hidden() > 0 ? 80 : 60),
+        ["normal", [9, 12, 12], 2],
+        ["compact", [6, 6, 9], 1],
+        ["upright", [4, 4, 5], 3],
+    ] as const)("follows from the %s layout and the parts shown, and can't be set by hand", async (layout, columns, rows) => {
+        const options = (total: number) => ({
+            min_columns: columns[0],
+            columns: columns[1],
+            max_columns: columns[2],
+            rows: total,
+            min_rows: total,
+            max_rows: total,
         });
-        fitCard(content);
-        expect([...content.classList]).toEqual(["hide-rate-chart"]);
-        expect(gauge.classList.contains("short")).toBe(false);
+        expect((await card(hass(), { layout })).getGridOptions()).toEqual(options(rows));
+        const full = await card(hass(), { layout, show_header: true, ...everything });
+        expect(full.getGridOptions()).toEqual(options(rows + 4));
+        expect(root(full).querySelector("ha-card")?.getAttribute("style")).toContain(`height: ${(rows + 4) * 64 - 8}px`);
     });
 
-    it("drops the labels only when the card is too low for them", () => {
-        // One row of a sections view: 56 px, and the labelled figures need 76.
-        const low = layout({ card: 56, content: () => 56, figures: () => 40, need: 76 });
-        fitCard(low.content);
-        expect(low.gauge.classList.contains("short")).toBe(true);
-
-        // A masonry view: the figures make the height, so they always fit, even with one figure only.
-        const free = layout({ card: 60, content: () => 60, figures: () => 52, need: 52 });
-        fitCard(free.content);
-        expect(free.gauge.classList.contains("short")).toBe(false);
-        expect(free.content.classList.length).toBe(0);
+    it("holds the charts' places before the recorder has answered", async () => {
+        const state = hass();
+        state.callWS = () => new Promise(() => undefined);
+        const element = await card(state, everything);
+        expect(root(element).querySelectorAll(".chart")).toHaveLength(2);
+        expect([...root(element).querySelectorAll(".past b")].map((node) => node.textContent)).toEqual(["—", "—", "—"]);
     });
 
-    it("makes the drop as wide as the height it gets calls for", () => {
-        const { content, gauge } = layout({ card: 120, content: () => 120, figures: () => 104, gauge: 120 });
-        gauge.style.paddingTop = "8px";
-        gauge.style.paddingBottom = "8px";
-        fitCard(content);
-        expect(gauge.style.getPropertyValue("--drop-width")).toBe(`${Math.round((104 * 100) / 130)}px`);
+    it("has no row for a rate chart without its sensor, nor for a header with no title and no icon", async () => {
+        const rows = async (config: Partial<CompactRainGaugeCardConfig>) => (await card(hass(), config)).getGridOptions().rows;
+        expect(await rows({ show_rate_chart: true })).toBe(2);
+        expect(await rows({ show_header: true, title: " " })).toBe(2);
+        expect(await rows({ show_header: true, title: " ", icon: "mdi:water" })).toBe(3);
+        expect(await rows({ show_header: true })).toBe(3);
     });
 
-    it("puts the totals one to a row only when one of them doesn't fit its column side by side", () => {
-        const totals = (widths: number[]) => {
-            const content = document.createElement("div");
-            const extras = document.createElement("div");
-            extras.className = "extras";
-            for (const width of widths) {
-                const extra = document.createElement("span");
-                extra.className = "extra";
-                for (const name of ["label", "amount"]) {
-                    const text = document.createElement("span");
-                    text.className = name;
-                    // A column is 80 px side by side, the whole card's width one to a row.
-                    Object.defineProperty(text, "clientWidth", { get: () => (extras.classList.contains("stacked") ? 240 : 80) });
-                    Object.defineProperty(text, "scrollWidth", { get: () => width });
-                    extra.append(text);
-                }
-                extras.append(extra);
-            }
-            content.append(extras);
-            document.body.append(content);
-            return { content, extras };
-        };
+    it("ends where its parts do with a chart in pixels, but on whole rows in a sections view", async () => {
+        const element = await card(hass(), { show_daily_chart: true, daily_chart_height: 90 });
+        const style = () => root(element).querySelector("ha-card")?.getAttribute("style");
+        expect(style()).toContain("height: auto");
+        element.layout = "grid";
+        await element.updateComplete;
+        expect(style()).toContain("height: 248px");
+    });
 
-        const fitting = totals([60, 80, 70]);
-        fitting.extras.classList.add("stacked");
-        fitCard(fitting.content);
-        expect(fitting.extras.classList.contains("stacked")).toBe(false);
-
-        const long = totals([60, 81, 70]);
-        fitCard(long.content);
-        expect(long.extras.classList.contains("stacked")).toBe(true);
-        expect(long.extras.style.height).toBe("");
+    it.each([{ layout: "wide" }, { daily_chart_rows: 4 }, { rate_chart_height: "tall" }])("refuses %o", (extra) => {
+        const element = document.createElement("compact-rain-gauge-card") as CompactRainGaugeCard;
+        expect(() => element.setConfig({ type: "custom:compact-rain-gauge-card", entity: RAIN, ...extra } as never)).toThrow();
     });
 });
 
@@ -334,7 +221,7 @@ describe("tapping, holding and double tapping", () => {
         element.addEventListener("hass-action", (event) => {
             actions.push((event as CustomEvent<{ action: string }>).detail.action);
         });
-    const cardOf = (element: CompactRainGaugeCard) => root(element).querySelector("ha-card") as HTMLElement;
+    const cardOf = (element: CompactRainGaugeCard) => root(element).querySelector(".total") as HTMLElement;
 
     beforeEach(() => {
         actions = [];
@@ -344,14 +231,23 @@ describe("tapping, holding and double tapping", () => {
         vi.useRealTimers();
     });
 
-    it("hands a tap to Home Assistant at once, with the card configuration", async () => {
-        const element = await card(hass());
-        let detail: { config?: CompactRainGaugeCardConfig } = {};
-        element.addEventListener("hass-action", (event) => {
-            detail = (event as CustomEvent).detail;
-        });
-        cardOf(element).click();
-        expect(detail.config?.entity).toBe(RAIN);
+    it("opens the sensor of the part tapped, and both from one place in the compact layout", async () => {
+        const opened = async (selector: string, config: Partial<CompactRainGaugeCardConfig>) => {
+            const element = await card(hass(), { hourly_rate_entity: RATE, show_totals: true, ...config });
+            let entity: string | undefined;
+            element.addEventListener("hass-action", (event) => {
+                entity = (event as CustomEvent<{ config: { entity: string } }>).detail.config.entity;
+            });
+            root(element)
+                .querySelector(selector)
+                ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+            return entity;
+        };
+        expect(await opened(".drop", {})).toBe(RAIN);
+        expect(await opened(".total", {})).toBe(RAIN);
+        expect(await opened(".rate", {})).toBe(RATE);
+        expect(await opened(".totals", {})).toBe(RAIN);
+        expect(await opened(".rate", { layout: "compact" })).toBe(RAIN);
     });
 
     it("is a button that the keyboard can press", async () => {
@@ -374,7 +270,7 @@ describe("tapping, holding and double tapping", () => {
         const element = await card(hass(), { hold_action: { action: "more-info" } });
         listen(element);
         const haCard = cardOf(element);
-        haCard.dispatchEvent(new Event("pointerdown"));
+        haCard.dispatchEvent(new PointerEvent("pointerdown", { button: 0 }));
         vi.advanceTimersByTime(600);
         haCard.dispatchEvent(new Event("pointerup"));
         haCard.click();
@@ -401,13 +297,11 @@ describe("what the recorder adds", () => {
 
     it("shows yesterday's rain and that of the last 7 and 30 days, today's from the sensor", async () => {
         const element = await card(hass("10", "0", "en", { days: thirtyDays(20) }), {
-            show_yesterday: true,
-            show_week: true,
-            show_month: true,
+            show_totals: true,
         });
         await settled(element);
-        const extras = [...root(element).querySelectorAll(".extra")].map(
-            (node) => `${node.querySelector(".long")?.textContent} ${node.querySelector(".amount")?.textContent}`,
+        const extras = [...root(element).querySelectorAll(".past")].map(
+            (node) => `${node.querySelector(".name")?.textContent} ${node.querySelector("b")?.textContent}`,
         );
         // Today is 10 from the sensor; the rest are 1 but for 20 three days ago.
         expect(extras).toEqual(["Yesterday 1 mm", "Past 7 days 35 mm", "Past 30 days 58 mm"]);
@@ -417,9 +311,9 @@ describe("what the recorder adds", () => {
         vi.useFakeTimers({ toFake: ["Date"] });
         try {
             const calls: Array<Record<string, unknown>> = [];
-            const yesterday = (element: CompactRainGaugeCard) => root(element).querySelector(".extra .amount")?.textContent;
+            const yesterday = (element: CompactRainGaugeCard) => root(element).querySelector(".past b")?.textContent;
             vi.setSystemTime(new Date(2026, 9, 14, 23, 58));
-            const element = await card(hass("12", "0", "en", { days: [12, 3], calls }), { show_yesterday: true });
+            const element = await card(hass("12", "0", "en", { days: [12, 3], calls }), { show_totals: true });
             await settled(element);
             expect(yesterday(element)).toBe("3 mm");
             vi.setSystemTime(new Date(2026, 9, 15, 0, 2));
@@ -437,7 +331,7 @@ describe("what the recorder adds", () => {
         try {
             const calls: Array<Record<string, unknown>> = [];
             vi.setSystemTime(new Date(2026, 9, 14, 12, 0));
-            const element = await card(hass("12", "0", "en", { days: [12, 3], calls }), { show_yesterday: true });
+            const element = await card(hass("12", "0", "en", { days: [12, 3], calls }), { show_totals: true });
             await settled(element);
             element.remove();
             vi.setSystemTime(new Date(2026, 9, 14, 12, 20));
@@ -452,23 +346,23 @@ describe("what the recorder adds", () => {
     it("asks again for a configuration changed while it was asking", async () => {
         const calls: Array<Record<string, unknown>> = [];
         const element = await card(hass("10", "0", "en", { days: [10, 4], calls }), { show_daily_chart: true });
-        element.setConfig({ type: "custom:compact-rain-gauge-card", entity: RAIN, show_daily_chart: true, show_yesterday: true });
+        element.setConfig({ type: "custom:compact-rain-gauge-card", entity: RAIN, show_daily_chart: true, show_totals: true });
         await settled(element);
         await settled(element);
         expect(calls).toHaveLength(2);
-        expect(root(element).querySelector(".extra .amount")?.textContent).toBe("4 mm");
+        expect(root(element).querySelector(".past b")?.textContent).toBe("4 mm");
     });
 
     it("keeps what it shows when the recorder fails, and says so in the console", async () => {
         const state = hass("10", "0", "en", { days: [10, 4] });
-        const element = await card(state, { show_yesterday: true });
+        const element = await card(state, { show_totals: true });
         await settled(element);
         const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
         try {
             state.callWS = () => Promise.reject(new Error("recorder down"));
             await (element as unknown as { refresh(): Promise<void> }).refresh();
             await settled(element);
-            expect(root(element).querySelector(".extra .amount")?.textContent).toBe("4 mm");
+            expect(root(element).querySelector(".past b")?.textContent).toBe("4 mm");
             expect(warn).toHaveBeenCalledOnce();
         } finally {
             warn.mockRestore();
@@ -480,7 +374,7 @@ describe("what the recorder adds", () => {
         try {
             vi.setSystemTime(new Date(2026, 8, 22, 23, 59, 30));
             const state = hass("10", "0", "en", { days: [10, 4] });
-            const element = await card(state, { show_yesterday: true });
+            const element = await card(state, { show_totals: true });
             await settled(element);
             let asked = 0;
             state.callWS = () => {
@@ -513,19 +407,26 @@ describe("what the recorder adds", () => {
         }
     });
 
-    it("doesn't take a press on a chart for holding the card", async () => {
+    it("opens nothing from a chart, which is for pointing at", async () => {
         const element = await card(hass("10", "0", "en", { days: [10, 4] }), {
+            hourly_rate_entity: RATE,
             show_daily_chart: true,
+            show_rate_chart: true,
             hold_action: { action: "more-info" },
         });
         await settled(element);
         const actions: string[] = [];
         element.addEventListener("hass-action", (event) => actions.push((event as CustomEvent<{ action: string }>).detail.action));
-        const plot = root(element).querySelector(".daily-chart")?.shadowRoot?.querySelector(".plot");
+        const charts = [...root(element).querySelectorAll(".chart")];
+        expect(charts).toHaveLength(2);
         vi.useFakeTimers();
         try {
-            plot?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, composed: true, clientX: 10 }));
-            vi.advanceTimersByTime(600);
+            for (const chart of charts) {
+                const frame = chart.shadowRoot?.querySelector(".frame");
+                frame?.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true }));
+                frame?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, composed: true, button: 0, clientX: 10 }));
+                vi.advanceTimersByTime(600);
+            }
             expect(actions).toEqual([]);
         } finally {
             vi.useRealTimers();
@@ -604,7 +505,7 @@ describe("the drop", () => {
     it("says nothing of how hard it rains while the rate is unavailable", async () => {
         const element = await card(hass("10", "unavailable"), { hourly_rate_entity: RATE });
         expect(root(element).querySelector(".intensity")).toBeNull();
-        expect(root(element).querySelector("ha-card")?.getAttribute("aria-label")).not.toContain("Not raining");
+        expect(root(element).querySelector(".rate")?.getAttribute("aria-label")).not.toContain("Not raining");
     });
 });
 
@@ -617,10 +518,9 @@ describe("the amounts of recent days", () => {
     });
 });
 
-describe("the charts' marker lines", () => {
-    it("are written in the card's language", async () => {
-        const element = await card(hass("10", "0.4", "en", { days: [10, 4] }), {
-            language: "fi",
+describe("the charts' language", () => {
+    it("is the viewer's", async () => {
+        const element = await card(hass("10", "0.4", "fi", { days: [10, 4] }), {
             hourly_rate_entity: RATE,
             show_daily_chart: true,
             show_rate_chart: true,
@@ -647,55 +547,26 @@ describe("the charts' floors", () => {
     });
 });
 
-describe("the narrowest card", () => {
-    it("leaves the drop out when low and even the small one leaves the figures too little room", () => {
-        const widths = (gauge: HTMLElement, needed: number) => {
-            Object.defineProperty(gauge, "clientWidth", { get: () => 70, configurable: true });
-            Object.defineProperty(gauge, "scrollWidth", { get: () => needed, configurable: true });
-        };
-        const tight = layout({ card: 56, content: () => 56, figures: () => 44 });
-        widths(tight.gauge, 76);
-        fitCard(tight.content);
-        expect([...tight.gauge.classList]).toEqual(["gauge", "short", "no-drop"]);
-
-        // Measured with the drop shown every time, or the figures fit without it and the drop comes back next time.
-        const again = layout({ card: 56, content: () => 56, figures: () => 44 });
-        Object.defineProperty(again.gauge, "clientWidth", { get: () => 70, configurable: true });
-        Object.defineProperty(again.gauge, "scrollWidth", {
-            get: () => (again.gauge.classList.contains("no-drop") ? 54 : 76),
-            configurable: true,
-        });
-        fitCard(again.content);
-        fitCard(again.content);
-        expect(again.gauge.classList.contains("no-drop")).toBe(true);
-
-        const roomy = layout({ card: 56, content: () => 56, figures: () => 44 });
-        widths(roomy.gauge, 70);
-        fitCard(roomy.content);
-        expect([...roomy.gauge.classList]).toEqual(["gauge", "short"]);
-
-        const tall = layout({ card: 200, content: () => 200 });
-        widths(tall.gauge, 76);
-        fitCard(tall.content);
-        expect(tall.gauge.classList.contains("no-drop")).toBe(false);
-    });
-
-    it("has short names for the totals and the charts beside the long ones", async () => {
-        const element = await card(hass("10", "0", "fi", { days: [1, 2, 3, 4, 5, 6, 7, 8] }), {
+describe("the small layouts", () => {
+    it("have short names, and totals without the unit the figure above them has", async () => {
+        const element = await card(hass("10", "0", "fi", { days: Array.from({ length: 30 }, () => 4.5) }), {
+            layout: "compact",
             hourly_rate_entity: RATE,
-            show_yesterday: true,
-            show_week: true,
-            show_month: true,
+            show_totals: true,
             show_daily_chart: true,
-            show_rate_chart: true,
         });
         await settled(element);
-        const names = (selector: string) => [...root(element).querySelectorAll(`.extra ${selector}`)].map((node) => node.textContent);
-        expect(names(".long")).toEqual(["Eilen", "7 päivää", "30 päivää"]);
-        expect(names(".brief")).toEqual(["1 pv", "7 pv", "30 pv"]);
-        const daily = root(element).querySelector(".daily-chart") as HTMLElement & { brief: string };
-        const rate = root(element).querySelector(".rate-chart") as HTMLElement & { brief: string };
-        expect(daily.brief).toBe("Määrä, 14 pv");
-        expect(rate.brief).toBe("Voimakkuus, 24 h");
+        const texts = (selector: string) => [...root(element).querySelectorAll(selector)].map((node) => node.textContent);
+        expect(texts(".past .name")).toEqual(["Eilen", "7 pv", "30 pv"]);
+        expect(texts(".past b")).toEqual(["4,5", "37", "141"]);
+        expect(root(element).querySelector(".past")?.getAttribute("title")).toBe("Eilen 4,5 mm");
+        expect((root(element).querySelector(".daily-chart") as HTMLElement & { heading: string }).heading).toBe("Määrä, 14 pv");
+    });
+
+    it("leave out the decimals from a hundred up", () => {
+        expect(bareAmount(99.94, "mm", "en")).toBe("99.9");
+        expect(bareAmount(140.5, "mm", "en")).toBe("141");
+        expect(bareAmount(0.43, "in", "en")).toBe("0.43");
+        expect(bareAmount(null, "mm", "en")).toBe("—");
     });
 });

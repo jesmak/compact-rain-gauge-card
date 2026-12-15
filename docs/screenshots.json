@@ -65,14 +65,12 @@
                 "type": "custom:compact-rain-gauge-card",
                 "entity": "sensor.rain_today",
                 "hourly_rate_entity": "sensor.rain_rate",
-                "show_yesterday": true,
-                "show_week": true,
-                "show_month": true,
+                "show_totals": true,
                 "show_daily_chart": true
             }
         },
         {
-            "name": "sizes",
+            "name": "layouts",
             "width": 500,
             "view": {
                 "type": "sections",
@@ -85,45 +83,29 @@
                                 "type": "custom:compact-rain-gauge-card",
                                 "entity": "sensor.rain_today",
                                 "hourly_rate_entity": "sensor.rain_rate",
+                                "layout": "compact",
+                                "show_totals": true,
+                                "show_daily_chart": true,
                                 "grid_options": {
-                                    "columns": 3,
-                                    "rows": 1
+                                    "columns": 8
                                 }
                             },
                             {
                                 "type": "custom:compact-rain-gauge-card",
                                 "entity": "sensor.rain_today",
                                 "hourly_rate_entity": "sensor.rain_rate",
+                                "layout": "upright",
                                 "grid_options": {
-                                    "columns": 3,
-                                    "rows": 2
+                                    "columns": 4
                                 }
                             },
                             {
                                 "type": "custom:compact-rain-gauge-card",
                                 "entity": "sensor.rain_today",
                                 "hourly_rate_entity": "sensor.rain_rate",
+                                "layout": "normal",
                                 "grid_options": {
-                                    "columns": 6,
-                                    "rows": 2
-                                }
-                            },
-                            {
-                                "type": "custom:compact-rain-gauge-card",
-                                "entity": "sensor.rain_today",
-                                "hourly_rate_entity": "sensor.rain_rate",
-                                "grid_options": {
-                                    "columns": 6,
-                                    "rows": 1
-                                }
-                            },
-                            {
-                                "type": "custom:compact-rain-gauge-card",
-                                "entity": "sensor.rain_today",
-                                "hourly_rate_entity": "sensor.rain_rate",
-                                "grid_options": {
-                                    "columns": 12,
-                                    "rows": 2
+                                    "columns": 12
                                 }
                             }
                         ]

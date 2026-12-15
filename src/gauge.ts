@@ -1,5 +1,5 @@
 /** Reading the rain sensors: their value and unit, how full the drop is, and how the figures are written. */
-import { DEFAULT_MAX_LEVEL_MM, MM_PER_INCH } from "./const";
+import { DEFAULT_MAX_LEVEL_IN, DEFAULT_MAX_LEVEL_MM } from "./const";
 import type { HassEntity, HomeAssistant } from "./hass";
 import type { CompactRainGaugeCardConfig } from "./types";
 
@@ -31,7 +31,7 @@ export function isInches(unit: string): boolean {
 
 /** The rain that fills the drop, in the sensor's unit. */
 export function maxLevelOf(config: CompactRainGaugeCardConfig, unit: string): number {
-    return config.max_level ?? (isInches(unit) ? DEFAULT_MAX_LEVEL_MM / MM_PER_INCH : DEFAULT_MAX_LEVEL_MM);
+    return config.max_level ?? (isInches(unit) ? DEFAULT_MAX_LEVEL_IN : DEFAULT_MAX_LEVEL_MM);
 }
 
 /** How full the drop is, from 0 to 1. More rain than the maximum fills it, and no reading leaves it empty. */

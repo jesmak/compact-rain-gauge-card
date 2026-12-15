@@ -1,13 +1,11 @@
 /**
- * A small dashboard card that shows the rain so far as a drop filling up, with the total and, when a rate
- * sensor is given, how hard it is raining now. Below it, when asked for, come the rain of recent days and two
- * small charts: the rain day by day, and the rain rate over the last hours.
+ * A small dashboard card that shows the rain so far as a drop filling up, with the total and, when a rate sensor is
+ * given, how hard it is raining now. Under it, as the options ask, come the rain of recent days and two small charts:
+ * the rain day by day, and the rain rate over the last hours.
  *
- * The card sizes itself to the space it gets. It measures its width with container queries and its height
- * with a ResizeObserver, so it works at any size in a sections view, in a horizontal stack or in a masonry
- * view: the drop and the figures side by side, larger figures when there is room, the drop above the figures
- * when it is narrow, and a small drop beside unlabelled figures when it is low. What doesn't fit under the
- * drop is left out, the rate chart first.
+ * The configuration decides what the card shows and how high it is, never the room it happens to get. It has three
+ * layouts to choose from, and its height in a sections view's rows follows from the layout and the parts turned on
+ * (size.ts). The charts take the room the other parts leave, and a text that doesn't fit is cut short.
  */
 import { LitElement, css, html, nothing } from "lit";
 import type { CSSResultGroup, PropertyValues, TemplateResult } from "lit";
@@ -27,7 +25,10 @@ import type { DayAmount, Point } from "./history";
 import { barsOf, intensityOf, rateFloor } from "./intensity";
 import type { Intensity } from "./intensity";
 import { browserLanguage, translate } from "./localize/localize";
-import { checkNumbers, option } from "./types";
+import { lookHeader } from "./look";
+import { heightOf, rowsOf } from "./size";
+import type { ChartSize, Layout, Parts } from "./size";
+import { checkOptions, layoutOf, option } from "./types";
 import type { CompactRainGaugeCardConfig } from "./types";
 
 console.info(
@@ -57,74 +58,10 @@ registry.customCards.push({
 /** How often the recorder is asked again. Hourly statistics change once an hour. */
 const REFRESH_INTERVAL = 15 * 60_000;
 const DAY_RECHECK = 60_000;
-/** The parts under the drop, in the order they are left out when the card is too low for them. */
-const OPTIONAL_PARTS = ["rate-chart", "daily-chart", "extras"];
+/** Each layout's least, default and greatest width in a sections view's columns. */
+const COLUMNS: Record<Layout, [number, number, number]> = { normal: [9, 12, 12], compact: [6, 6, 9], upright: [4, 4, 5] };
 
 let instances = 0;
-
-/**
- * A figure with ordinary spaces for the no-break ones Home Assistant and Intl put before a unit, so the narrowest card
- * can put the unit on a line of its own. Everywhere else the figures don't wrap anyway.
- */
-function breakable(text: string): string {
-    return text.replace(/[\u00a0\u202f]/g, " ");
-}
-
-/** Whether the gauge has the height its labelled figures need. */
-function labelledFits(gauge: HTMLElement): boolean {
-    const figures = gauge.querySelector<HTMLElement>(".figures");
-    const figuresFit = !figures || figures.scrollHeight <= figures.clientHeight + 1;
-    return figuresFit && gauge.scrollHeight <= gauge.clientHeight + 1;
-}
-
-/**
- * Puts the totals one to a row when side by side any of them doesn't fit its column, its name and its amount each
- * on one line. They are held to their drawn height while they are measured, so the card doesn't change height.
- */
-function fitExtras(content: HTMLElement): void {
-    const extras = content.querySelector<HTMLElement>(".extras");
-    if (!extras) {
-        return;
-    }
-    extras.style.height = getComputedStyle(extras).height;
-    extras.classList.remove("stacked");
-    const texts = [...extras.querySelectorAll<HTMLElement>(".extra .label, .extra .amount")];
-    extras.classList.toggle(
-        "stacked",
-        texts.some((text) => text.scrollWidth > text.clientWidth),
-    );
-    extras.style.height = "";
-}
-
-/**
- * Fits the card to the height it has, which CSS can't: in a sections view the grid fixes it, and in a masonry
- * view the contents make it, so only measuring tells the two apart. The totals are laid out first, as one to a
- * row they are taller. Then the parts under the drop are left out, least needed first, until the rest fits the
- * card and the drop's figures keep their labels. Only when even that isn't enough does the gauge go low, its
- * figures without labels. Last, the drop is made as wide as the height it ends up with calls for.
- */
-export function fitCard(content: HTMLElement): void {
-    const gauge = content.querySelector<HTMLElement>(".gauge");
-    content.classList.remove(...OPTIONAL_PARTS.map((part) => `hide-${part}`));
-    gauge?.classList.remove("short", "no-drop");
-    fitExtras(content);
-    for (const part of OPTIONAL_PARTS) {
-        const fits = content.scrollHeight <= content.clientHeight + 1;
-        if (fits && (!gauge || labelledFits(gauge))) {
-            break;
-        }
-        content.classList.add(`hide-${part}`);
-    }
-    if (!gauge) {
-        return;
-    }
-    gauge.classList.toggle("short", !labelledFits(gauge));
-    const style = getComputedStyle(gauge);
-    const height = gauge.clientHeight - (parseFloat(style.paddingTop) || 0) - (parseFloat(style.paddingBottom) || 0);
-    gauge.style.setProperty("--drop-width", `${Math.max(Math.round((height * DROP_WIDTH) / DROP_HEIGHT), 0)}px`);
-    // Low and narrow, even the smallest drop can leave the figures too little room. Then they take the gauge alone.
-    gauge.classList.toggle("no-drop", gauge.classList.contains("short") && gauge.scrollWidth > gauge.clientWidth + 1);
-}
 
 @customElement("compact-rain-gauge-card")
 export class CompactRainGaugeCard extends LitElement {
@@ -139,21 +76,8 @@ export class CompactRainGaugeCard extends LitElement {
 
     /** Each card clips its own drop, so two cards on one page never share the clip. */
     private readonly clipId = `compact-rain-gauge-${++instances}`;
-    private readonly gestures = new GestureDetector(
-        () => this.config,
-        (gesture) => this.act(gesture),
-    );
-    /** Fits the card again whenever its size, or the gauge's, changes: its width lays out the totals, its height the parts. */
-    private readonly resizer =
-        typeof ResizeObserver === "undefined"
-            ? undefined
-            : new ResizeObserver(() => {
-                  const content = this.renderRoot.querySelector<HTMLElement>(".content");
-                  if (content) {
-                      fitCard(content);
-                  }
-              });
-    private observed: Element[] = [];
+    /** One for each sensor the card's parts open. */
+    private readonly gestures = new Map<string, GestureDetector>();
     private timer?: ReturnType<typeof setInterval>;
     /** When the recorder was last asked, or 0 when it is to be asked again at the next update. */
     private fetchedAt = 0;
@@ -174,7 +98,7 @@ export class CompactRainGaugeCard extends LitElement {
         if (!config || (config.entity != null && typeof config.entity !== "string")) {
             throw new Error(translate(browserLanguage(), "common.invalid_configuration"));
         }
-        checkNumbers(config);
+        checkOptions(config);
         this.config = { ...config, entity: config.entity ?? "" };
         this.days = undefined;
         this.rates = undefined;
@@ -182,17 +106,22 @@ export class CompactRainGaugeCard extends LitElement {
     }
 
     public getCardSize(): number {
-        return 2 + this.parts();
+        return this.rows();
     }
 
-    /** Two rows of a sections view and half its width, and a row more for the totals and for each chart. */
+    /**
+     * The rows are the card's only height, so a sections view can't set them by hand, and each layout has the widths
+     * its texts were fitted to.
+     */
     public getGridOptions(): Record<string, number> {
-        return { columns: 6, rows: 2 + this.parts(), min_columns: 3, min_rows: 1 };
+        const [least, columns, most] = COLUMNS[this.config ? layoutOf(this.config) : "normal"];
+        const rows = this.rows();
+        return { columns, rows, min_columns: least, max_columns: most, min_rows: rows, max_rows: rows };
     }
 
     /**
      * A card taken off the page and put back, as a masonry view does when it moves cards between columns, isn't
-     * rendered again by itself: the update watches its size again, and asks the recorder if the days are old.
+     * rendered again by itself: the update asks the recorder if the days are old.
      */
     public connectedCallback(): void {
         super.connectedCallback();
@@ -203,9 +132,8 @@ export class CompactRainGaugeCard extends LitElement {
     public disconnectedCallback(): void {
         super.disconnectedCallback();
         clearInterval(this.timer);
-        this.gestures.dispose();
-        this.resizer?.disconnect();
-        this.observed = [];
+        this.gestures.forEach((gestures) => gestures.dispose());
+        this.gestures.clear();
     }
 
     protected shouldUpdate(changed: PropertyValues): boolean {
@@ -222,20 +150,6 @@ export class CompactRainGaugeCard extends LitElement {
     }
 
     protected updated(): void {
-        const watched = [this.renderRoot.querySelector(".gauge"), this.renderRoot.querySelector(".content")].filter(
-            (element): element is Element => element !== null,
-        );
-        if (watched.length !== this.observed.length || watched.some((element, index) => element !== this.observed[index])) {
-            this.resizer?.disconnect();
-            watched.forEach((element) => this.resizer?.observe(element));
-            this.observed = watched;
-        }
-        // A part can come or go, and an amount grow too long for its column, without the card changing size, so no
-        // observer would notice.
-        const content = this.renderRoot.querySelector<HTMLElement>(".content");
-        if (content) {
-            fitCard(content);
-        }
         if (this.isStale()) {
             void this.refresh();
         }
@@ -302,12 +216,7 @@ export class CompactRainGaugeCard extends LitElement {
         if (!config) {
             return 0;
         }
-        const needs = [
-            option(config, "show_daily_chart") ? this.chartDays() : 0,
-            option(config, "show_month") ? LOOKBACK_DAYS : 0,
-            option(config, "show_week") ? WEEK_DAYS : 0,
-            option(config, "show_yesterday") ? 2 : 0,
-        ];
+        const needs = [option(config, "show_daily_chart") ? this.chartDays() : 0, option(config, "show_totals") ? LOOKBACK_DAYS : 0];
         return Math.max(...needs);
     }
 
@@ -319,15 +228,32 @@ export class CompactRainGaugeCard extends LitElement {
         return this.config ? Math.min(Math.max(option(this.config, "rate_chart_hours"), 1), MAX_RATE_CHART_HOURS) : 0;
     }
 
-    /** How many parts go under the drop: the totals, and each chart. */
-    private parts(): number {
+    /** A chart's height as the options give it, or nothing when the chart isn't shown. The rate chart needs its sensor. */
+    private chartSize(chart: "daily" | "rate"): ChartSize | undefined {
         const config = this.config;
-        if (!config) {
-            return 0;
+        if (!config || !option(config, `show_${chart}_chart`) || (chart === "rate" && !config.hourly_rate_entity)) {
+            return undefined;
         }
-        const totals = option(config, "show_yesterday") || option(config, "show_week") || option(config, "show_month");
-        const rate = option(config, "show_rate_chart") && !!config.hourly_rate_entity;
-        return [totals, option(config, "show_daily_chart"), rate].filter(Boolean).length;
+        return { rows: option(config, `${chart}_chart_rows`), pixels: config[`${chart}_chart_height`] };
+    }
+
+    /** The header's title, the card's own when the option is left out. A blank title is no title. */
+    private headerTitle(): string {
+        return this.config?.title ? this.config.title.trim() : this.text("common.total");
+    }
+
+    private parts(): Parts {
+        const config = this.config;
+        return {
+            layout: config ? layoutOf(config) : "normal",
+            header: !!config && option(config, "show_header") && (this.headerTitle() !== "" || !!config.icon),
+            totals: !!config && option(config, "show_totals"),
+            charts: [this.chartSize("daily"), this.chartSize("rate")].filter((size): size is ChartSize => size !== undefined),
+        };
+    }
+
+    private rows(): number {
+        return rowsOf(this.parts());
     }
 
     /** The days from the recorder, with today's rain from the sensor's state where that is what it measures. */
@@ -348,136 +274,197 @@ export class CompactRainGaugeCard extends LitElement {
             return nothing;
         }
         const config = this.config;
-        if (!config.entity) {
-            return html`<ha-card><div class="missing">${this.text("common.no_sensor")}</div></ha-card>`;
-        }
-        const entity = this.hass.states[config.entity];
+        const entity = config.entity ? this.hass.states[config.entity] : undefined;
         if (!entity) {
-            return html`<ha-card><div class="missing">${this.text("common.no_entity")} ${config.entity}</div></ha-card>`;
+            const problem = config.entity ? `${this.text("common.no_entity")} ${config.entity}` : this.text("common.no_sensor");
+            return html`<ha-card style="height: ${heightOf(this.rows())}px"><div class="missing">${problem}</div></ha-card>`;
         }
 
         const language = this.language();
         const unit = unitOf(entity, config);
         const days = this.liveDays(entity);
-        const maxLevel = maxLevelOf(config, unit);
-        const fill = fillOf(valueOf(entity), maxLevel);
-        const total = breakable(formatReading(this.hass, entity, unit, language));
-        const label = this.text("common.total");
-
+        const { layout, header, charts } = this.parts();
         const rateId = config.hourly_rate_entity;
         const rateEntity = rateId ? this.hass.states[rateId] : undefined;
         const rateUnit = unitOf(rateEntity, config);
-        const rateValue = valueOf(rateEntity);
-        const rate = rateId ? breakable(formatReading(this.hass, rateEntity, rateUnit, language, true)) : undefined;
-        const raining = rateValue !== null && rateValue > 0;
-        const intensity = intensityOf(rateValue, rateUnit);
-        const intensityText = this.text(`intensity.${intensity}`);
-        const showIntensity = rateValue !== null && option(config, "show_intensity");
-        const tappable = isTappable(config);
+        // Without a chart that grows, the parts are centred in the card and the gaps between them take up the slack.
+        const loose = charts.every((chart) => chart.pixels !== undefined);
+        const parts = [
+            header ? this.header() : nothing,
+            this.gauge(entity, unit, rateEntity, rateUnit, language),
+            this.totals(days, unit, language),
+            this.dailyChart(days, unit, language),
+            this.rateChart(rateEntity, rateUnit, language),
+        ].filter((part) => part !== nothing);
 
         return html`
-            <ha-card
-                class=${tappable ? "tappable" : ""}
-                style=${[this.colours(), this.autoHeight()].filter(Boolean).join("; ")}
-                role=${tappable ? "button" : nothing}
-                tabindex=${tappable ? "0" : nothing}
-                aria-label=${[`${label} ${total}`, rate ? `${this.text("common.rate")} ${rate}` : "", showIntensity ? intensityText : ""]
-                    .filter(Boolean)
-                    .join(", ")}
-                @pointerdown=${() => this.gestures.pointerDown()}
-                @pointerup=${() => this.gestures.pointerUp()}
-                @pointercancel=${() => this.gestures.pointerUp()}
-                @pointerleave=${() => this.gestures.pointerUp()}
-                @click=${() => this.gestures.click()}
-                @keydown=${(event: KeyboardEvent) => this.gestures.key(event)}
-            >
-                <div class="content">
-                    <div class="gauge">
-                        <div class="drop">
-                            <svg viewBox="0 0 ${DROP_WIDTH} ${DROP_HEIGHT}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
-                                ${drop({
-                                    fill,
-                                    clipId: this.clipId,
-                                    raining: raining && option(config, "animate_rain"),
-                                    marks: option(config, "show_scale") ? scaleMarks(maxLevel) : [],
-                                })}
-                            </svg>
-                        </div>
-                        <div class="figures">
-                            <div class="figure total">
-                                <span class="label"
-                                    ><span class="long">${label}</span><span class="brief">${this.text("common.total_short")}</span></span
-                                >
-                                <span class="value">${total}</span>
-                            </div>
-                            ${
-                                rate === undefined
-                                    ? nothing
-                                    : html`<div class="figure rate">
-                                          <span class="label">${this.text("common.rate")}</span>
-                                          <span class="value"
-                                              >${rate}${
-                                                  showIntensity ? html`<wbr />${this.intensity(intensity, intensityText)}` : nothing
-                                              }</span
-                                          >
-                                      </div>`
-                            }
-                        </div>
-                    </div>
-                    ${this.extras(days, unit, language)} ${this.dailyChart(days, unit, language)}
-                    ${this.rateChart(rateEntity, rateUnit, language)}
+            <ha-card style=${[this.colours(), this.ownHeight()].filter(Boolean).join("; ")}>
+                <div class="content ${layout} ${loose ? "loose" : ""}">
+                    <i class="edge"></i>
+                    ${parts.map((part, index) => (index === 0 ? part : html`<i class="gap"></i>${part}`))}
+                    <i class="edge"></i>
                 </div>
             </ha-card>
         `;
     }
 
+    private header(): TemplateResult {
+        const icon = this.config?.icon;
+        const title = this.headerTitle();
+        return html`<div class="look-header">
+            ${icon ? html`<span class="look-disc"><ha-icon .icon=${icon}></ha-icon></span>` : nothing}
+            ${title ? html`<span class="look-title" title=${title}>${title}</span>` : nothing}
+        </div>`;
+    }
+
+    /**
+     * The drop and the figures beside or under it. The drop and the total open the rain sensor, and the rate its own,
+     * but in the compact layout, whose lines are too low to be touched apart, all of it opens the rain sensor.
+     */
+    private gauge(
+        entity: HassEntity,
+        unit: string,
+        rateEntity: HassEntity | undefined,
+        rateUnit: string,
+        language: string,
+    ): TemplateResult | typeof nothing {
+        const { hass, config } = this;
+        if (!hass || !config) {
+            return nothing;
+        }
+        const layout = layoutOf(config);
+        const maxLevel = maxLevelOf(config, unit);
+        const raining = (valueOf(rateEntity) ?? 0) > 0;
+        const label = this.text("common.total");
+        const total = formatReading(hass, entity, unit, language);
+        const picture = html`<svg viewBox="0 0 ${DROP_WIDTH} ${DROP_HEIGHT}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+            ${drop({
+                fill: fillOf(valueOf(entity), maxLevel),
+                clipId: this.clipId,
+                raining: raining && option(config, "animate_rain"),
+                marks: option(config, "show_scale") ? scaleMarks(maxLevel) : [],
+            })}
+        </svg>`;
+        const totalFigure = html`${layout === "normal" ? html`<span class="label" title=${label}>${label}</span>` : nothing}
+            <span class="value" title=${total}>${total}</span>`;
+
+        const rateId = config.hourly_rate_entity;
+        const rateLabel = this.text("common.rate");
+        const rate = rateId ? formatReading(hass, rateEntity, rateUnit, language, true) : "";
+        const intensity = intensityOf(valueOf(rateEntity), rateUnit);
+        const intensityText = this.text(`intensity.${intensity}`);
+        const showIntensity = valueOf(rateEntity) !== null && option(config, "show_intensity");
+        const rateName = [`${rateLabel} ${rate}`, showIntensity ? intensityText : ""].filter(Boolean).join(", ");
+        const rateFigure = html`${layout === "normal" ? html`<span class="label" title=${rateLabel}>${rateLabel}</span>` : nothing}
+            <span class="value" title=${rate}>${rate}${showIntensity ? this.intensity(intensity, intensityText) : nothing}</span>`;
+
+        if (layout === "compact") {
+            const name = [`${label} ${total}`, rateId ? rateName : ""].filter(Boolean).join(", ");
+            return this.opener(
+                config.entity,
+                "gauge",
+                name,
+                html`<div class="drop">${picture}</div>
+                    <div class="figures">
+                        <div class="total">${totalFigure}</div>
+                        ${rateId ? html`<div class="rate">${rateFigure}</div>` : nothing}
+                    </div>`,
+            );
+        }
+        return html`<div class="gauge">
+            ${this.opener(config.entity, "drop", "", picture)}
+            <div class="figures">
+                ${this.opener(config.entity, "total", `${label} ${total}`, totalFigure)}
+                ${rateId ? this.opener(rateId, "rate", rateName, rateFigure) : nothing}
+            </div>
+        </div>`;
+    }
+
+    /**
+     * A part of the card that opens a sensor, with the card's actions. One with no name repeats what another part
+     * does, so a keyboard and a screen reader pass it by.
+     */
+    private opener(entity: string, name: string, label: string, content: TemplateResult): TemplateResult {
+        if (!this.config || !this.hass?.states[entity] || !isTappable(this.config)) {
+            return html`<div class=${name}>${content}</div>`;
+        }
+        const gestures = this.gesturesFor(entity);
+        return html`<div
+            class="${name} opens"
+            role=${label ? "button" : nothing}
+            tabindex=${label ? "0" : nothing}
+            aria-label=${label || nothing}
+            @pointerdown=${(event: PointerEvent) => gestures.pointerDown(event)}
+            @pointerup=${() => gestures.pointerUp()}
+            @pointercancel=${() => gestures.pointerUp()}
+            @pointerleave=${() => gestures.pointerUp()}
+            @click=${() => gestures.click()}
+            @keydown=${(event: KeyboardEvent) => {
+                if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    gestures.click();
+                }
+            }}
+        >
+            ${content}
+        </div>`;
+    }
+
+    private gesturesFor(entity: string): GestureDetector {
+        let gestures = this.gestures.get(entity);
+        if (!gestures) {
+            gestures = new GestureDetector(
+                () => this.config,
+                (gesture) => this.act(entity, gesture),
+            );
+            this.gestures.set(entity, gestures);
+        }
+        return gestures;
+    }
+
     /** Three bars of rising height, as many filled as it rains hard. */
     private intensity(level: Intensity, text: string): TemplateResult {
         const filled = barsOf(level);
-        return html`<span class="intensity ${level}" title=${text} role="img" aria-label=${text}
+        return html`<span class="intensity" title=${text} role="img" aria-label=${text}
             >${[1, 2, 3].map((bar) => html`<i class=${bar <= filled ? "on" : ""}></i>`)}</span
         >`;
     }
 
-    /** Yesterday's rain, and that of the last 7 and 30 days, as the options ask. */
-    private extras(days: DayAmount[] | undefined, unit: string, language: string): TemplateResult | typeof nothing {
+    /** The rain of yesterday, and of the last 7 and 30 days. Dashes until the days are in. */
+    private totals(days: DayAmount[] | undefined, unit: string, language: string): TemplateResult | typeof nothing {
         const config = this.config;
-        if (!config || !days) {
+        if (!config || !option(config, "show_totals")) {
             return nothing;
         }
-        // Each total has a long name and a short one for the narrowest card.
-        const wanted: Array<[string, number | null]> = [];
-        if (option(config, "show_yesterday")) {
-            wanted.push(["yesterday", days.length >= 2 ? days[days.length - 2].amount : null]);
-        }
-        if (option(config, "show_week")) {
-            wanted.push(["week", sumOf(days, WEEK_DAYS)]);
-        }
-        if (option(config, "show_month")) {
-            wanted.push(["month", sumOf(days, LOOKBACK_DAYS)]);
-        }
-        if (wanted.length === 0) {
-            return nothing;
-        }
-        return html`<div class="extras">
-            ${wanted.map(
-                ([name, amount]) =>
-                    html`<span class="extra"
-                        ><span class="label"
-                            ><span class="long">${this.text(`common.${name}`)}</span
-                            ><span class="brief">${this.text(`common.${name}_short`)}</span></span
-                        >
-                        <span class="amount">${amountText(amount, unit, language)}</span></span
+        const wanted: Array<[string, number | null]> = [
+            ["yesterday", days && days.length >= 2 ? days[days.length - 2].amount : null],
+            ["week", days ? sumOf(days, WEEK_DAYS) : null],
+            ["month", days ? sumOf(days, LOOKBACK_DAYS) : null],
+        ];
+        // The small layouts have no room for the long names, nor for the unit, which the total above them has.
+        const short = layoutOf(config) !== "normal";
+        const said = wanted.map(([name, amount]) => `${this.text(`common.${name}`)} ${amountText(amount, unit, language)}`);
+        return this.opener(
+            config.entity,
+            "totals",
+            said.join(", "),
+            html`${wanted.map(
+                ([name, amount], index) =>
+                    html`<span class="past" title=${said[index]}
+                        ><span class="name">${this.text(`common.${name}${short ? "_short" : ""}`)}</span
+                        ><b>${short ? bareAmount(amount, unit, language) : amountText(amount, unit, language)}</b></span
                     >`,
-            )}
-        </div>`;
+            )}`,
+        );
     }
 
     private dailyChart(days: DayAmount[] | undefined, unit: string, language: string): TemplateResult | typeof nothing {
         const config = this.config;
-        if (!config || !option(config, "show_daily_chart") || !days) {
+        const size = this.chartSize("daily");
+        if (!config || !size) {
             return nothing;
         }
+        const layout = layoutOf(config);
         const count = this.chartDays();
         const date = new Intl.DateTimeFormat(language, {
             weekday: "short",
@@ -485,35 +472,38 @@ export class CompactRainGaugeCard extends LitElement {
             month: "numeric",
             timeZone: this.hass?.config?.time_zone,
         });
-        const items: ChartItem[] = days.slice(-count).map((day) => ({
+        const items: ChartItem[] = (days ?? []).slice(-count).map((day) => ({
             time: day.time,
             value: day.amount,
-            label: `${date.format(day.time)}: ${amountText(day.amount, unit, language)}`,
+            label: () => `${date.format(day.time)}: ${amountText(day.amount, unit, language)}`,
         }));
         return html`<compact-rain-gauge-chart
             class="chart daily-chart"
+            style=${this.chartStyle(size)}
             kind="bars"
             .items=${items}
             .floor=${isInches(unit) ? 0.1 : 2}
             .language=${language}
-            .heading=${this.text("common.daily_chart", { days: String(count) })}
-            .brief=${this.text("common.daily_chart_short", { days: String(count) })}
+            .heading=${this.text(layout === "normal" ? "common.daily_chart" : "common.daily_chart_short", { days: String(count) })}
+            .caption=${layout === "upright"}
         ></compact-rain-gauge-chart>`;
     }
 
     private rateChart(rateEntity: HassEntity | undefined, unit: string, language: string): TemplateResult | typeof nothing {
         const config = this.config;
-        if (!config || !option(config, "show_rate_chart") || !this.rates || !rateEntity) {
+        const size = this.chartSize("rate");
+        if (!config || !size) {
             return nothing;
         }
+        const layout = layoutOf(config);
         const hours = this.rateHours();
         const end = Date.now();
         const start = end - hours * HOUR;
         // What the sensor has said since the last fetch comes from its own state.
-        const points = [...this.rates];
+        const points = [...(this.rates ?? [])];
         const live = valueOf(rateEntity);
-        const changed = Date.parse(rateEntity.last_changed);
-        if (live !== null && Number.isFinite(changed) && changed > (points[points.length - 1]?.time ?? 0)) {
+        const changed = Date.parse(rateEntity?.last_changed ?? "");
+        if (this.rates && live !== null && Number.isFinite(changed) && changed > (points[points.length - 1]?.time ?? 0)) {
             points.push({ time: changed, value: live });
         }
         const perHour = unit.includes("/") ? unit : `${unit}/h`;
@@ -529,18 +519,19 @@ export class CompactRainGaugeCard extends LitElement {
             .map((point) => ({
                 time: Math.max(point.time, start),
                 value: point.value,
-                label: `${time.format(point.time)}: ${amountText(point.value, perHour, language)}`,
+                label: () => `${time.format(point.time)}: ${amountText(point.value, perHour, language)}`,
             }));
         return html`<compact-rain-gauge-chart
             class="chart rate-chart"
+            style=${this.chartStyle(size)}
             kind="line"
             .items=${items}
             .start=${start}
             .end=${end}
             .floor=${rateFloor(unit)}
             .language=${language}
-            .heading=${this.text("common.rate_chart", { hours: String(hours) })}
-            .brief=${this.text("common.rate_chart_short", { hours: String(hours) })}
+            .heading=${this.text(layout === "normal" ? "common.rate_chart" : "common.rate_chart_short", { hours: String(hours) })}
+            .caption=${layout === "upright"}
         ></compact-rain-gauge-chart>`;
     }
 
@@ -557,24 +548,32 @@ export class CompactRainGaugeCard extends LitElement {
     }
 
     /**
-     * In a sections view whose rows are left automatic, the card takes the height of the rows it asks for by default
-     * (56 px each and the 8 px gaps between them) rather than its contents', which would leave part of its last row
-     * empty. Given a number of rows, it fills them, and in a masonry view its contents decide.
+     * A chart given in pixels is that high. The others share the room the card has left by their rows, and outside
+     * a sections view, where a pixel height lets the card end where its parts do, have their rows' own height.
      */
-    private autoHeight(): string {
-        const grid = this.config?.grid_options as { rows?: unknown } | undefined;
-        const older = this.config?.layout_options as { grid_rows?: unknown } | undefined;
-        const rows = grid ? grid.rows : older?.grid_rows;
-        if (this.layout !== "grid" || typeof rows === "number") {
-            return "";
+    private chartStyle(size: ChartSize): string {
+        if (size.pixels !== undefined) {
+            return `flex: none; height: ${size.pixels}px`;
         }
-        return `height: ${(2 + this.parts()) * 64 - 8}px`;
+        return this.endsWithParts() ? `flex: none; height: ${heightOf(size.rows)}px` : `flex: ${size.rows} 1 0`;
     }
 
-    private act(gesture: Gesture): void {
+    /** Whether the card is as high as its parts: outside a sections view, with a chart's height given in pixels. */
+    private endsWithParts(): boolean {
+        return this.layout !== "grid" && this.parts().charts.some((chart) => chart.pixels !== undefined);
+    }
+
+    /** The card takes its rows' height itself, as a sections view whose rows are set to automatic gives it none. */
+    private ownHeight(): string {
+        return this.endsWithParts() ? "height: auto" : `height: ${heightOf(this.rows())}px`;
+    }
+
+    /** Hands a gesture to Home Assistant, with the sensor of the part it was made on as the actions' entity. */
+    private act(entity: string, gesture: Gesture): void {
+        const { tap_action, hold_action, double_tap_action } = this.config ?? {};
         this.dispatchEvent(
             new CustomEvent("hass-action", {
-                detail: { config: this.config, action: gesture },
+                detail: { config: { entity, tap_action, hold_action, double_tap_action }, action: gesture },
                 bubbles: true,
                 composed: true,
             }),
@@ -586,451 +585,349 @@ export class CompactRainGaugeCard extends LitElement {
     }
 
     private language(): string {
-        return this.config?.language || this.hass?.locale?.language || this.hass?.language || browserLanguage();
+        return this.hass?.locale?.language || this.hass?.language || browserLanguage();
     }
 
     static get styles(): CSSResultGroup {
-        return css`
-            :host {
-                display: block;
-                height: 100%;
-            }
-
-            ha-card {
-                display: block;
-                height: 100%;
-                box-sizing: border-box;
-                overflow: hidden;
-                container: gauge / inline-size;
-            }
-
-            ha-card.tappable {
-                cursor: pointer;
-            }
-
-            ha-card:focus-visible {
-                outline: 2px solid var(--primary-color);
-                outline-offset: -2px;
-            }
-
-            .content {
-                display: flex;
-                flex-direction: column;
-                height: 100%;
-                overflow: hidden;
-            }
-
-            .gauge {
-                flex: 1 1 auto;
-                display: flex;
-                align-items: stretch;
-                gap: 12px;
-                min-height: 56px;
-                padding: 8px 14px 8px 10px;
-                box-sizing: border-box;
-            }
-
-            /*
-             * As tall as the gauge and as wide as that height calls for, unless the figures need the room. The
-             * drawing is laid over the box rather than in it, so it never makes the gauge taller: the grid, or the
-             * figures, decide the height.
-             */
-            .drop {
-                flex: 0 1 auto;
-                position: relative;
-                width: var(--drop-width, 52px);
-                min-width: 24px;
-                max-width: 45%;
-                min-height: 36px;
-            }
-
-            .drop svg {
-                position: absolute;
-                inset: 0;
-                width: 100%;
-                height: 100%;
-                overflow: visible;
-            }
-
-            .level {
-                transition: transform 0.6s ease;
-            }
-
-            .fill {
-                fill: var(--rain-gauge-fill-color, #04acff);
-            }
-
-            .wave {
-                animation: wave 2.4s linear infinite;
-            }
-
-            @keyframes wave {
-                to {
-                    transform: translateX(-25px);
+        return [
+            lookHeader,
+            css`
+                :host {
+                    display: block;
+                    height: 100%;
+                    --tint: var(--secondary-text-color);
+                    --rain: var(--rain-gauge-fill-color, #04acff);
+                    --outline: var(--rain-gauge-outline-color, var(--secondary-text-color));
                 }
-            }
 
-            .falling {
-                fill: var(--rain-gauge-fill-color, #04acff);
-                opacity: 0;
-                animation: fall 1.35s ease-in infinite;
-            }
-
-            @keyframes fall {
-                0% {
-                    opacity: 0;
-                    transform: translateY(0);
+                ha-card {
+                    display: flex;
+                    flex-direction: column;
+                    box-sizing: border-box;
+                    overflow: hidden;
+                    transition: none;
                 }
-                15% {
-                    opacity: 0.9;
+
+                /*
+                 * The parts in a column, with a gap between each two and an edge above and below. The padding is 16 px
+                 * with the card's border, and 12 px in the compact and upright layouts, which are for narrow cards. The
+                 * border is taken off in the margin, as a panel view sets its width to a 0 without a unit. That makes
+                 * the sum invalid, which leaves a margin at 0 but would leave the padding at 0 too.
+                 */
+                .content {
+                    display: flex;
+                    flex-direction: column;
+                    flex: 1 1 auto;
+                    min-height: 0;
+                    box-sizing: border-box;
+                    margin: calc(0px - var(--ha-card-border-width, 1px));
+                    padding: 16px;
+                    --drop: 84px;
                 }
-                100% {
-                    opacity: 0.9;
-                    transform: translateY(var(--fall));
+                .content.compact,
+                .content.upright {
+                    padding: 12px;
                 }
-            }
-
-            .mark {
-                stroke: var(--rain-gauge-outline-color, var(--secondary-text-color));
-                stroke-width: 1px;
-                vector-effect: non-scaling-stroke;
-                opacity: 0.6;
-            }
-
-            .outline {
-                fill: none;
-                stroke: var(--rain-gauge-outline-color, var(--secondary-text-color));
-                stroke-width: 2px;
-                vector-effect: non-scaling-stroke;
-                stroke-linejoin: round;
-            }
-
-            /* Never narrower than the figures themselves, which are never cut short: the drop gives way instead. */
-            .figures {
-                flex: 1 0 auto;
-                display: flex;
-                flex-direction: column;
-                justify-content: center;
-                gap: 4px;
-            }
-
-            .figure {
-                display: flex;
-                flex-direction: column;
-                min-width: 0;
-            }
-
-            .label,
-            .value {
-                max-width: 100%;
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-            }
-
-            /* A label takes the width the figures have but asks for none, so it is the one cut short. */
-            .figure .label {
-                width: 0;
-                min-width: 100%;
-            }
-
-            .label {
-                font-size: 12px;
-                line-height: 16px;
-                color: var(--secondary-text-color);
-            }
-
-            .value {
-                font-size: 16px;
-                line-height: 20px;
-                font-weight: 500;
-                color: var(--primary-text-color);
-            }
-
-            /*
-             * The bars stand on the text's baseline and reach the top of its digits, whatever the font: an inline
-             * flex box sits on the baseline, and a cap is the height of a capital or a digit.
-             */
-            .intensity {
-                display: inline-flex;
-                align-items: flex-end;
-                vertical-align: baseline;
-                gap: 2px;
-                height: 0.7em;
-                height: 1cap;
-                margin-inline-start: 6px;
-            }
-
-            .intensity i {
-                display: block;
-                width: 3px;
-                border-radius: 1px;
-                background: var(--rain-gauge-fill-color, #04acff);
-                opacity: 0.25;
-            }
-
-            .intensity i:nth-child(1) {
-                height: 40%;
-            }
-            .intensity i:nth-child(2) {
-                height: 70%;
-            }
-            .intensity i:nth-child(3) {
-                height: 100%;
-            }
-            .intensity i.on {
-                opacity: 1;
-            }
-
-            /*
-             * The parts under the drop are tiles of their own, as the packages are in package-tracker-card: the
-             * totals, and each chart with its heading under it. The gap under each is 10 px at every width, so they are
-             * evenly spaced down to the card's edge, and a chart of 54 px takes exactly the 64 px row it asks for.
-             */
-            .extras,
-            .chart {
-                flex: none;
-                margin: 0 10px 10px;
-                padding: 6px 10px;
-                border-radius: 8px;
-                background: var(--secondary-background-color, rgba(127, 127, 127, 0.1));
-            }
-
-            /* The totals in equal columns, each its name over its amount, with a thin line between them. */
-            .extras {
-                display: grid;
-                grid-auto-columns: minmax(0, 1fr);
-                grid-auto-flow: column;
-                column-gap: 21px;
-                line-height: 16px;
-            }
-
-            .extra {
-                position: relative;
-                display: flex;
-                flex-direction: column;
-                min-width: 0;
-            }
-
-            /* The line sits in the middle of the gap, so that every column is as wide as the others. */
-            .extra + .extra::before {
-                content: "";
-                position: absolute;
-                top: 0;
-                bottom: 0;
-                inset-inline-start: -11px;
-                border-inline-start: 1px solid var(--divider-color, rgba(127, 127, 127, 0.3));
-            }
-
-            /* Each on one line, so that fitExtras() can tell when a total doesn't fit its column. */
-            .extra .label {
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-                font-size: 11px;
-            }
-
-            /* An amount is never cut short: when one doesn't fit its column, the totals go one to a row. */
-            .extra .amount {
-                overflow: hidden;
-                white-space: nowrap;
-                font-size: 13px;
-                font-weight: 500;
-                color: var(--primary-text-color);
-            }
-
-            /* One to a row, the name left and the amount right. */
-            .extras.stacked {
-                grid-auto-flow: row;
-            }
-            .extras.stacked .extra {
-                flex-direction: row;
-                justify-content: space-between;
-                gap: 8px;
-            }
-            .extras.stacked .extra + .extra::before {
-                display: none;
-            }
-            .extras.stacked .amount {
-                flex: none;
-            }
-
-            .chart {
-                padding-top: 8px;
-            }
-
-            .content.hide-extras .extras,
-            .content.hide-daily-chart .daily-chart,
-            .content.hide-rate-chart .rate-chart {
-                display: none;
-            }
-
-            .missing {
-                padding: 12px 16px;
-                color: var(--error-color);
-            }
-
-            /* The short names are for the narrowest card. */
-            .brief {
-                display: none;
-            }
-
-            /* Beside the drop but with little room: the drop's own label gets short too. */
-            @container gauge (max-width: 229px) {
-                .total .long {
-                    display: none;
+                /* A row less its padding is 32 px: the drop's height, and the two lines of text beside it. */
+                .content.compact {
+                    --drop: 32px;
                 }
-                .total .brief {
-                    display: inline;
+                .content.upright {
+                    --drop: 56px;
                 }
-            }
 
-            /* Room to spare: larger figures. */
-            @container gauge (min-width: 260px) {
+                .gap,
+                .edge {
+                    display: block;
+                    flex: none;
+                }
+                .gap {
+                    height: 10px;
+                }
+                /* With no chart to take the spare room, the gaps grow first, by up to 12 px each, and the edges take the rest. */
+                .loose .gap {
+                    flex: 1000 0 10px;
+                    height: auto;
+                    max-height: 22px;
+                }
+                .loose .edge {
+                    flex: 1 0 0;
+                }
+
                 .gauge {
-                    gap: 16px;
-                    padding: 10px 18px 10px 14px;
+                    flex: none;
+                    display: flex;
+                    align-items: center;
+                    gap: 14px;
+                    min-width: 0;
                 }
-                .figure .label {
-                    font-size: 14px;
-                    line-height: 18px;
+                .compact .gauge {
+                    gap: 10px;
+                }
+                .upright .gauge {
+                    flex-direction: column;
+                    gap: 6px;
+                }
+
+                .drop {
+                    flex: none;
+                }
+                .drop svg {
+                    display: block;
+                    width: calc(var(--drop) * ${DROP_WIDTH} / ${DROP_HEIGHT});
+                    height: var(--drop);
+                    overflow: visible;
+                }
+
+                .level {
+                    transition: transform 0.6s ease-out;
+                }
+                .fill {
+                    fill: var(--rain);
+                }
+                .wave {
+                    animation: wave 2.4s linear infinite;
+                }
+                @keyframes wave {
+                    to {
+                        transform: translateX(-25px);
+                    }
+                }
+                .falling {
+                    fill: var(--rain);
+                    opacity: 0;
+                    animation: fall 1.35s ease-in infinite;
+                }
+                @keyframes fall {
+                    0% {
+                        opacity: 0;
+                        transform: translateY(0);
+                    }
+                    15% {
+                        opacity: 0.9;
+                    }
+                    100% {
+                        opacity: 0.9;
+                        transform: translateY(var(--fall));
+                    }
+                }
+                .mark {
+                    stroke: var(--outline);
+                    stroke-width: 1px;
+                    vector-effect: non-scaling-stroke;
+                    opacity: 0.6;
+                }
+                .outline {
+                    fill: none;
+                    stroke: var(--outline);
+                    stroke-width: 2px;
+                    vector-effect: non-scaling-stroke;
+                    stroke-linejoin: round;
+                }
+
+                .figures {
+                    flex: 1 1 auto;
+                    display: flex;
+                    flex-direction: column;
+                    min-width: 0;
+                }
+                .upright .figures {
+                    flex: none;
+                    width: 100%;
+                    text-align: center;
+                }
+
+                /* A text that doesn't fit its line is cut short. */
+                .label,
+                .value,
+                .name,
+                .past b {
+                    display: block;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                }
+                .label {
+                    font-size: 12px;
+                    line-height: 16px;
+                    color: var(--secondary-text-color);
                 }
                 .value {
                     font-size: 22px;
-                    line-height: 28px;
+                    line-height: 26px;
+                    font-weight: 500;
+                    color: var(--primary-text-color);
                 }
-                .extras,
-                .chart {
-                    margin: 0 14px 10px;
-                    padding-left: 12px;
-                    padding-right: 12px;
-                }
-            }
-
-            /* Narrow: the drop above the figures, without their labels. */
-            @container gauge (max-width: 179px) {
-                .gauge {
-                    flex-direction: column;
-                    align-items: center;
-                    gap: 4px;
-                    padding: 8px 6px;
-                }
-                .drop {
-                    flex: 1 1 auto;
-                    width: 100%;
-                    max-width: 100%;
-                    min-height: 44px;
-                }
-                .figures {
-                    flex: none;
-                    align-items: center;
-                    gap: 0;
-                    max-width: 100%;
-                }
-                .figure {
-                    align-items: center;
-                    max-width: 100%;
-                }
-                .figure .label,
-                .long {
-                    display: none;
-                }
-                .brief {
-                    display: inline;
-                }
-                /* A figure is never cut short: one too wide for the narrowest card puts its unit, then its bars, on a line of their own. */
-                .value {
-                    font-size: 14px;
+                .compact .total .value {
+                    font-size: 18px;
                     line-height: 18px;
-                    white-space: normal;
-                    text-align: center;
                 }
-                .rate .value {
+                .compact .rate .value {
                     font-size: 12px;
-                    line-height: 16px;
-                    font-weight: 400;
+                    line-height: 14px;
+                }
+                .upright .total .value {
+                    font-size: 18px;
+                    line-height: 24px;
+                }
+                .upright .rate .value {
+                    font-size: 12px;
+                    line-height: 18px;
+                }
+
+                /*
+                 * The bars stand on the text's baseline and reach the top of its digits, whatever the font: an inline
+                 * flex box sits on the baseline, and a cap is the height of a capital or a digit.
+                 */
+                .intensity {
+                    display: inline-flex;
+                    align-items: flex-end;
+                    vertical-align: baseline;
+                    gap: 2px;
+                    height: 1cap;
+                    margin-inline-start: 6px;
+                }
+                /* Closer to the rate, or the narrowest card cuts them off in heavy rain. */
+                .upright .intensity {
+                    gap: 1px;
+                    margin-inline-start: 3px;
+                }
+                .intensity i {
+                    display: block;
+                    width: 3px;
+                    border-radius: 1px;
+                    background: var(--divider-color, rgba(127, 127, 127, 0.3));
+                }
+                .intensity i:nth-child(1) {
+                    height: 40%;
+                }
+                .intensity i:nth-child(2) {
+                    height: 70%;
+                }
+                .intensity i:nth-child(3) {
+                    height: 100%;
+                }
+                .intensity i.on {
+                    background: var(--rain);
+                }
+
+                /* The totals in equal columns, each its name over its amount, with a thin line between them. */
+                .totals {
+                    flex: none;
+                    display: flex;
+                    border: 1px solid color-mix(in srgb, var(--tint) 22%, transparent);
+                    border-radius: 7px;
+                    background: color-mix(in srgb, var(--tint) 6%, transparent);
+                }
+                .past {
+                    flex: 1;
+                    min-width: 0;
+                    padding: 5px 8px;
+                    font-size: 11px;
+                    line-height: 15px;
                     color: var(--secondary-text-color);
                 }
-                .extras,
-                .chart {
-                    margin: 0 4px 10px;
-                    padding-left: 6px;
-                    padding-right: 6px;
+                .compact .past {
+                    padding: 5px;
                 }
-                .extras.stacked .extra {
+                .past + .past {
+                    border-inline-start: 1px solid color-mix(in srgb, var(--tint) 12%, transparent);
+                }
+                .past b {
+                    font-size: 14px;
+                    line-height: 19px;
+                    font-weight: 500;
+                    color: var(--primary-text-color);
+                }
+                /* One to a row, the name left and the amount right. */
+                .upright .totals {
+                    flex-direction: column;
+                }
+                .upright .past {
+                    flex: none;
+                    display: flex;
+                    justify-content: space-between;
+                    align-items: center;
                     gap: 4px;
+                    padding: 1px 6px;
                 }
-                .extra .amount {
-                    font-size: 12px;
+                .upright .past + .past {
+                    border-inline-start: 0;
+                    border-top: 1px solid color-mix(in srgb, var(--tint) 12%, transparent);
                 }
-            }
-
-            /*
-             * Low, such as one row of a sections view: the drop beside the figures whatever the width, and the
-             * figures without labels, the rate under the total.
-             */
-            .gauge.short {
-                flex-direction: row;
-                align-items: stretch;
-                gap: 8px;
-                padding: 6px 10px 6px 8px;
-            }
-            .gauge.short .drop {
-                flex: 0 1 auto;
-                width: var(--drop-width, 34px);
-                min-width: 16px;
-                min-height: 0;
-            }
-            .gauge.short .figures {
-                align-items: stretch;
-                gap: 0;
-            }
-            .gauge.no-drop .drop {
-                display: none;
-            }
-            .gauge.short .figure {
-                align-items: flex-start;
-            }
-            .gauge.short .label,
-            .gauge.short .intensity {
-                display: none;
-            }
-            .gauge.short .value {
-                font-size: 15px;
-                line-height: 19px;
-            }
-            .gauge.short .rate .value {
-                font-size: 12px;
-                line-height: 16px;
-                font-weight: 400;
-                color: var(--secondary-text-color);
-            }
-
-            /* Both low and narrow, the smallest a sections view allows: a little smaller still. */
-            @container gauge (max-width: 179px) {
-                .gauge.short {
-                    gap: 6px;
-                    padding: 6px 8px 6px 6px;
-                }
-                .gauge.short .value {
+                .upright .past b {
+                    flex: none;
                     font-size: 13px;
                 }
-                .gauge.short .rate .value {
-                    font-size: 11px;
-                }
-            }
 
-            @media (prefers-reduced-motion: reduce) {
-                .level {
-                    transition: none;
+                /* Two charts of half a row are 24 px high in the normal layout, the least a scale's value fits in. */
+                .chart {
+                    min-height: 24px;
                 }
-                .wave,
-                .falling {
-                    animation: none;
+
+                /* The lit area of a part that opens a sensor is drawn behind it, reaching a little past its texts. */
+                .opens {
+                    position: relative;
+                    isolation: isolate;
+                    cursor: pointer;
+                    border-radius: 8px;
                 }
-            }
-        `;
+                .opens:focus {
+                    outline: none;
+                }
+                .opens:focus-visible {
+                    outline: 2px solid var(--primary-color);
+                    outline-offset: 1px;
+                }
+                .opens:not(.drop, .totals)::before {
+                    content: "";
+                    position: absolute;
+                    z-index: -1;
+                    inset: 0 -6px;
+                    border-radius: 8px;
+                }
+                @media (hover: hover) {
+                    .opens:hover::before,
+                    .gauge:has(> .drop:hover) .total.opens::before,
+                    .totals.opens:hover {
+                        background: color-mix(in srgb, var(--tint) 12%, transparent);
+                    }
+                }
+
+                .missing {
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    height: 100%;
+                    box-sizing: border-box;
+                    padding: 0 16px;
+                    font-size: 13px;
+                    line-height: 18px;
+                    text-align: center;
+                    color: var(--secondary-text-color);
+                }
+
+                @media (prefers-reduced-motion: reduce) {
+                    .level {
+                        transition: none;
+                    }
+                    .wave,
+                    .falling {
+                        animation: none;
+                    }
+                }
+            `,
+        ];
     }
+}
+
+/** An amount without its unit for the small layouts, and without decimals from a hundred up, or a dash when it isn't known. */
+export function bareAmount(amount: number | null, unit: string, language: string): string {
+    if (amount === null) {
+        return NO_VALUE;
+    }
+    const digits = amount >= 100 ? 0 : isInches(unit) ? 2 : 1;
+    return new Intl.NumberFormat(language, { maximumFractionDigits: digits }).format(amount);
 }
 
 /** An amount in the locale, with its unit, or a dash when it isn't known. Inches get a decimal more than millimetres. */

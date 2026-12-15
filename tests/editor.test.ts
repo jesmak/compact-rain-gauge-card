@@ -41,44 +41,55 @@ beforeEach(() => {
 });
 
 describe("the editor", () => {
-    it("offers every option, in the viewer's language", async () => {
-        const found = form(await editor());
+    it("offers every option in the order the card is read, in the viewer's language", async () => {
+        const found = form(
+            await editor({ show_header: true, hourly_rate_entity: "sensor.rate", show_daily_chart: true, show_rate_chart: true }),
+        );
         expect(names(found.schema)).toEqual([
+            "layout",
+            "show_header",
+            "title",
+            "icon",
             "entity",
             "hourly_rate_entity",
-            "language",
-            "max_level",
             "is_imperial",
+            "max_level",
+            "shown",
+            "daily_chart_days",
+            "daily_chart_rows",
+            "rate_chart_hours",
+            "rate_chart_rows",
             "animate_rain",
-            "show_scale",
-            "show_intensity",
-            "show_yesterday",
-            "show_week",
-            "show_month",
             "fill_drop_colour",
             "border_colour",
-            "show_daily_chart",
-            "daily_chart_days",
-            "show_rate_chart",
-            "rate_chart_hours",
             "tap_action",
             "hold_action",
             "double_tap_action",
         ]);
         expect(found.computeLabel({ name: "entity" })).toBe("Sademäärän sensori");
-        expect(found.computeHelper({ name: "max_level" })).toContain("40 mm");
+        expect(found.computeHelper({ name: "max_level" })).toContain("20 mm");
         expect(found.computeHelper({ name: "fill_drop_colour" })).toBeUndefined();
     });
 
-    it("offers the languages the card has", async () => {
-        const found = form(await editor());
-        const language = found.schema.find((entry) => entry.name === "language") as
-            { selector: { select: { options: Array<{ value: string }> } } } | undefined;
-        expect(language?.selector.select.options.map((option) => option.value)).toEqual(["en", "fi", "pt-br"]);
+    it("turns the ticks into the card's options, and keeps a part it can't offer as it was", async () => {
+        const changed = async (config: Partial<CompactRainGaugeCardConfig>, shown: string[]) => {
+            const element = await editor(config);
+            let result: CompactRainGaugeCardConfig | undefined;
+            element.addEventListener("config-changed", (event) => {
+                result = (event as CustomEvent<{ config: CompactRainGaugeCardConfig }>).detail.config;
+            });
+            const value = { ...formData({ type: "custom:compact-rain-gauge-card", entity: "sensor.rain", ...config }), shown };
+            form(element).dispatchEvent(new CustomEvent("value-changed", { detail: { value } }));
+            return result;
+        };
+        const base = { type: "custom:compact-rain-gauge-card", entity: "sensor.rain" };
+        expect(await changed({}, ["show_totals"])).toEqual({ ...base, show_scale: false, show_totals: true });
+        // Without a rate sensor there is no tick for its chart.
+        expect(await changed({ show_rate_chart: true }, ["show_scale"])).toEqual({ ...base, show_rate_chart: true });
     });
 
     it("leaves defaults and emptied options out of the configuration", async () => {
-        const element = await editor({ max_level: 20 });
+        const element = await editor({});
         const changes: CompactRainGaugeCardConfig[] = [];
         element.addEventListener("config-changed", (event) => {
             changes.push((event as CustomEvent<{ config: CompactRainGaugeCardConfig }>).detail.config);
@@ -88,8 +99,8 @@ describe("the editor", () => {
                 detail: {
                     value: {
                         ...formData({ type: "custom:compact-rain-gauge-card", entity: "sensor.rain" } as never),
-                        language: "",
-                        show_daily_chart: true,
+                        icon: "",
+                        shown: ["show_scale", "show_daily_chart"],
                     },
                 },
             }),

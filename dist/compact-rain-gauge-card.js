@@ -1,4 +1,4 @@
-/*! compact-rain-gauge-card 2.2.3 | MIT License */
+/*! compact-rain-gauge-card 3.0.0 | MIT License */
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __decorateClass = (decorators, target, key, kind) => {
@@ -610,7 +610,7 @@ function hasAction(action) {
   return action !== void 0 && action.action !== "none";
 }
 function isTappable(config) {
-  return config.tap_action === void 0 || hasAction(config.tap_action);
+  return config.tap_action === void 0 || hasAction(config.tap_action) || hasAction(config.hold_action) || hasAction(config.double_tap_action);
 }
 var GestureDetector = class {
   constructor(config, fire) {
@@ -618,10 +618,10 @@ var GestureDetector = class {
     this.fire = fire;
     this.held = false;
   }
-  pointerDown() {
+  pointerDown(event) {
     this.held = false;
     clearTimeout(this.holdTimer);
-    if (hasAction(this.config()?.hold_action)) {
+    if (event.button === 0 && hasAction(this.config()?.hold_action)) {
       this.holdTimer = setTimeout(() => {
         this.held = true;
         this.fire("hold");
@@ -651,12 +651,6 @@ var GestureDetector = class {
       this.fire("tap");
     }, DOUBLE_TAP_MS);
   }
-  key(event) {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      this.fire("tap");
-    }
-  }
   dispose() {
     clearTimeout(this.holdTimer);
     clearTimeout(this.tapTimer);
@@ -664,13 +658,143 @@ var GestureDetector = class {
   }
 };
 
+// src/look.ts
+var lookHeader = /* @__PURE__ */ (() => i`
+    .look-header {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 32px;
+        min-width: 0;
+    }
+
+    .look-title {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 20px;
+        line-height: 24px;
+        font-weight: 400;
+        color: var(--primary-text-color);
+    }
+
+    /* Flex boxes without a line height: an inline icon's line box sits it below the disc's centre. */
+    .look-disc {
+        flex: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        line-height: 0;
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        background: color-mix(in srgb, var(--look-state, var(--secondary-text-color)) 16%, transparent);
+        color: var(--look-state, var(--state-icon-color, var(--secondary-text-color)));
+        --mdc-icon-size: 20px;
+    }
+
+    .look-disc ha-icon {
+        display: flex;
+    }
+
+    /* The title's 24 px line ends 4 px above the row's end, so this line starts 2 px under it. */
+    .look-sub {
+        flex: none;
+        min-width: 0;
+        margin-top: -2px;
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--secondary-text-color);
+    }
+
+    /* Indented to the title: the disc and the gap. */
+    .look-header:has(.look-disc) + .look-sub {
+        padding-inline-start: 40px;
+    }
+`)();
+var lookPlot = /* @__PURE__ */ (() => i`
+    .look-plot {
+        position: relative;
+        box-sizing: border-box;
+        overflow: hidden;
+        border: 1px solid var(--plot-border, color-mix(in srgb, var(--secondary-text-color) 22%, transparent));
+        border-radius: var(--plot-radius, 7px);
+        background: var(--plot-ground, color-mix(in srgb, var(--secondary-text-color) 6%, transparent));
+    }
+
+    .look-plate {
+        position: absolute;
+        padding: 0 3px;
+        border-radius: 3px;
+        font-size: 10.5px;
+        line-height: 15px;
+        white-space: nowrap;
+        color: var(--secondary-text-color);
+        background: color-mix(in srgb, var(--card-background-color, #fff) 85%, transparent);
+        pointer-events: none;
+    }
+
+    .look-plate.look-legend {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 5px;
+        font-size: 11px;
+        line-height: 18px;
+    }
+
+    .look-axis-in {
+        position: absolute;
+        inset: auto 3px 3px;
+        height: 15px;
+        pointer-events: none;
+    }
+
+    .look-axis-in > .look-plate {
+        bottom: 0;
+        transform: translateX(-50%);
+    }
+
+    .look-axis-in > .look-plate:first-child {
+        transform: none;
+    }
+
+    .look-axis-in > .look-plate:last-child {
+        transform: translateX(-100%);
+    }
+`)();
+var lookTip = /* @__PURE__ */ (() => i`
+    .look-tip {
+        position: absolute;
+        z-index: 2;
+        box-sizing: border-box;
+        padding: 6px 8px;
+        border-radius: 8px;
+        border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.25));
+        background: var(--card-background-color, #fff);
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+        color: var(--primary-text-color);
+        font-size: 11px;
+        line-height: 15px;
+        white-space: nowrap;
+        pointer-events: none;
+    }
+
+    .look-tip[hidden] {
+        display: none;
+    }
+`)();
+
 // src/chart.ts
 var WIDTH = 100;
 var HEIGHT = 32;
 var TOP = 2;
-var PLOT_HEIGHT = 24;
-var MARK_GAP = 10;
-var BASELINE_GAP = 5;
+var PLOT_HEIGHT = 44;
+var MARK_GAP = 16;
+var BASELINE_GAP = 9;
 var CompactRainGaugeChart = class extends i4 {
   constructor() {
     super(...arguments);
@@ -680,45 +804,73 @@ var CompactRainGaugeChart = class extends i4 {
     this.end = 0;
     this.floor = 1;
     this.heading = "";
-    this.brief = "";
+    this.caption = false;
     this.language = "en";
+    this.plotHeight = PLOT_HEIGHT;
+    this.resizer = typeof ResizeObserver === "undefined" ? void 0 : new ResizeObserver(([entry]) => {
+      const height = Math.round(entry.contentRect.height);
+      if (height > 0) {
+        this.plotHeight = height;
+      }
+    });
+  }
+  connectedCallback() {
+    super.connectedCallback();
+    this.watch();
+  }
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    this.resizer?.disconnect();
+  }
+  firstUpdated() {
+    this.watch();
+  }
+  watch() {
+    const plot = this.renderRoot?.querySelector(".look-plot");
+    if (plot) {
+      this.resizer?.observe(plot);
+    }
   }
   render() {
-    const values = this.items.map((item) => item.value ?? 0);
-    const top = Math.max(this.floor, ...values);
+    const top = this.items.reduce((highest, item) => Math.max(highest, item.value ?? 0), this.floor);
     const active = this.active === void 0 ? void 0 : this.items[this.active];
+    const label = active?.label();
     const x2 = active === void 0 ? 0 : this.xOf(this.active ?? 0);
-    const marks = marksUnder(top, roundValues(top));
+    const marks = marksUnder(top, roundValues(top), this.plotHeight);
     const number = new Intl.NumberFormat(this.language);
-    const y3 = (value) => HEIGHT - heightOf(value, top);
+    const at = (value) => `--at: ${100 - heightOf(value, top) / HEIGHT * 100}%`;
     return b2`
-            <div class="frame">
-                ${marks.length === 0 ? A : b2`<div class="axis">
-                              ${marks.map((mark) => b2`<span class="sizer">${number.format(mark)}</span>`)}
-                              ${marks.map(
-      (mark) => b2`<span class="value" style="top: ${y3(mark) / HEIGHT * 100}%">${number.format(mark)}</span>`
-    )}
-                          </div>`}
-                <div
-                    class="plot"
-                    @pointermove=${this.point}
-                    @pointerdown=${(event) => {
-      event.stopPropagation();
-      this.point(event);
+            <div
+                class="frame ${this.kind}"
+                tabindex="0"
+                role="img"
+                aria-label=${[this.heading, label].filter(Boolean).join(", ")}
+                @pointerdown=${this.point}
+                @pointermove=${this.point}
+                @pointerleave=${(event) => {
+      if (event.pointerType !== "touch") {
+        this.active = void 0;
+      }
     }}
-                    @pointerleave=${() => this.active = void 0}
-                    @click=${(event) => event.stopPropagation()}
-                >
-                    <svg viewBox="0 0 ${WIDTH} ${HEIGHT}" preserveAspectRatio="none" aria-hidden="true">
-                        ${marks.map((mark) => w`<line class="mark" x1="0" x2=${WIDTH} y1=${y3(mark)} y2=${y3(mark)}></line>`)}
-                        <line class="baseline" x1="0" x2=${WIDTH} y1=${HEIGHT} y2=${HEIGHT}></line>
-                        ${this.kind === "bars" ? this.bars(top) : this.line(top)}
-                        ${active === void 0 || this.kind === "bars" ? A : w`<line class="cursor" x1=${x2} x2=${x2} y1="0" y2=${HEIGHT}></line>`}
-                    </svg>
-                    ${active === void 0 ? A : b2`<div class="bubble" style="left: ${x2}%; transform: translateX(-${x2}%)">${active.label}</div>`}
+                @blur=${() => this.active = void 0}
+                @keydown=${this.step}
+            >
+                <div class="look-plot">
+                    <div class="area">
+                        <svg viewBox="0 0 ${WIDTH} ${HEIGHT}" preserveAspectRatio="none" aria-hidden="true">
+                            ${this.kind === "bars" ? this.bars(top) : this.line(top)}
+                            ${active === void 0 || this.kind === "bars" ? A : w`<line class="cursor" x1=${x2} x2=${x2} y1="0" y2=${HEIGHT}></line>`}
+                        </svg>
+                    </div>
+                    ${marks.map((mark) => b2`<i class="mark" style=${at(mark)}></i>`)}
+                    ${marks.map((mark) => b2`<span class="look-plate value" style=${at(mark)}>${number.format(mark)}</span>`)}
+                    ${this.caption ? A : b2`<span class="look-plate look-legend" title=${this.heading}>${this.heading}</span>`}
                 </div>
+                ${active === void 0 ? A : b2`<div class="tips">
+                              <div class="look-tip" style="left: ${x2}%; transform: translateX(-${x2}%)">${label}</div>
+                          </div>`}
             </div>
-            <div class="heading"><span class="long">${this.heading}</span><span class="brief">${this.brief || this.heading}</span></div>
+            ${this.caption ? b2`<div class="caption" title=${this.heading}>${this.heading}</div>` : A}
         `;
   }
   bars(top) {
@@ -735,16 +887,15 @@ var CompactRainGaugeChart = class extends i4 {
     if (points.length === 0) {
       return w``;
     }
-    const y3 = (value) => HEIGHT - heightOf(value, top);
     let path = "";
     points.forEach((point, index) => {
       const x2 = this.xAt(point.time);
-      const value = y3(point.value ?? 0);
-      path += index === 0 ? `M${x2} ${value}` : ` H${x2} V${value}`;
+      const y3 = HEIGHT - heightOf(point.value ?? 0, top);
+      path += index === 0 ? `M${x2} ${y3}` : ` H${x2} V${y3}`;
     });
     path += ` H${WIDTH}`;
-    const area = `${path} V${HEIGHT} H${this.xAt(points[0].time)} Z`;
-    return w`<path class="area" d=${area}></path><path class="stroke" d=${path}></path>`;
+    const under = `${path} V${HEIGHT} H${this.xAt(points[0].time)} Z`;
+    return w`<path class="under" d=${under}></path><path class="stroke" d=${path}></path>`;
   }
   xAt(time) {
     const span = this.end - this.start;
@@ -759,140 +910,135 @@ var CompactRainGaugeChart = class extends i4 {
   }
   /** The item under the pointer: the bar in its slot, or the reading in force at that moment of the line. */
   point(event) {
-    const box = event.currentTarget.getBoundingClientRect();
-    if (box.width <= 0 || this.items.length === 0) {
+    const box = this.renderRoot.querySelector(".area")?.getBoundingClientRect();
+    if (!box || box.width <= 0 || this.items.length === 0) {
       return;
     }
     const share = Math.min(Math.max((event.clientX - box.left) / box.width, 0), 0.9999);
     this.active = indexAt(this.kind, this.items, share, this.start, this.end);
   }
+  /** The arrow keys move from item to item, starting from the latest. */
+  step(event) {
+    const by = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
+    if (by === 0 || this.items.length === 0) {
+      return;
+    }
+    event.preventDefault();
+    const last = this.items.length - 1;
+    this.active = this.active === void 0 ? last : Math.min(Math.max(this.active + by, 0), last);
+  }
   static get styles() {
-    return i`
-            :host {
-                display: block;
-                container: chart / inline-size;
-            }
-            .heading {
-                font-size: 11px;
-                line-height: 14px;
-                color: var(--secondary-text-color);
-                overflow: hidden;
-                white-space: nowrap;
-                text-overflow: ellipsis;
-            }
-            .brief {
-                display: none;
-            }
-            /* A chart reads left to right in any language, as its time does, so its axis stays on the left of the plot. */
-            .frame {
-                direction: ltr;
-                display: flex;
-                align-items: flex-start;
-                margin-bottom: 2px;
-            }
-            .plot {
-                position: relative;
-                flex: 1;
-                min-width: 0;
-                height: 24px;
-                touch-action: pan-y;
-            }
-            .axis {
-                position: relative;
-                height: 24px;
-                margin-right: 4px;
-                font-size: 9px;
-                line-height: 9px;
-                color: var(--secondary-text-color);
-                font-variant-numeric: tabular-nums;
-            }
-            /* The values, unseen and on no line, give the axis the width of the widest. */
-            .sizer {
-                display: block;
-                height: 0;
-                overflow: hidden;
-                visibility: hidden;
-            }
-            .value {
-                position: absolute;
-                right: 0;
-                transform: translateY(-50%);
-                white-space: nowrap;
-            }
-            .mark {
-                stroke: var(--divider-color, rgba(127, 127, 127, 0.3));
-                stroke-width: 1px;
-                stroke-dasharray: 2 3;
-                vector-effect: non-scaling-stroke;
-            }
-            svg {
-                display: block;
-                width: 100%;
-                height: 100%;
-                overflow: visible;
-            }
-            .bar,
-            .area {
-                fill: var(--rain-gauge-fill-color, #04acff);
-            }
-            .bar {
-                opacity: 0.75;
-            }
-            .bar.active {
-                opacity: 1;
-            }
-            .area {
-                opacity: 0.3;
-            }
-            .stroke {
-                fill: none;
-                stroke: var(--rain-gauge-fill-color, #04acff);
-                stroke-width: 1.5px;
-                vector-effect: non-scaling-stroke;
-            }
-            .baseline {
-                stroke: var(--divider-color, rgba(127, 127, 127, 0.3));
-                stroke-width: 1px;
-                vector-effect: non-scaling-stroke;
-            }
-            .cursor {
-                stroke: var(--secondary-text-color);
-                stroke-width: 1px;
-                vector-effect: non-scaling-stroke;
-            }
-            .bubble {
-                position: absolute;
-                bottom: calc(100% + 4px);
-                padding: 2px 6px;
-                border-radius: 6px;
-                background: var(--primary-text-color);
-                color: var(--card-background-color, var(--ha-card-background, #fff));
-                font-size: 11px;
-                line-height: 16px;
-                white-space: nowrap;
-                pointer-events: none;
-                z-index: 1;
-            }
-
-            /* The narrow overrides come last, so that they win over the rules above. */
-
-            /*
-             * In the narrowest cards, three or four columns of a section: the short heading, a little smaller, which
-             * takes two lines when it doesn't fit on one rather than lose its period.
-             */
-            @container chart (max-width: 130px) {
-                .heading {
-                    font-size: 10px;
-                    white-space: normal;
+    return [
+      lookPlot,
+      lookTip,
+      i`
+                :host {
+                    display: flex;
+                    flex-direction: column;
+                    min-height: 0;
                 }
-                .long {
-                    display: none;
+                /* A chart reads left to right in any language, as its time does. */
+                .frame {
+                    direction: ltr;
+                    position: relative;
+                    flex: 1 1 0;
+                    min-height: 0;
+                    border-radius: 7px;
+                    touch-action: pan-y;
                 }
-                .brief {
-                    display: inline;
+                .frame:focus {
+                    outline: none;
                 }
-            }
-        `;
+                .frame:focus-visible {
+                    outline: 2px solid var(--primary-color);
+                    outline-offset: 1px;
+                }
+                .look-plot {
+                    position: absolute;
+                    inset: 0;
+                }
+                .area,
+                .tips {
+                    position: absolute;
+                    inset: 0;
+                }
+                .tips {
+                    pointer-events: none;
+                }
+                /* The bars at the plot's sides keep a few pixels from its edge. */
+                .bars .area,
+                .bars .tips {
+                    inset: 0 4px;
+                }
+                svg {
+                    display: block;
+                    width: 100%;
+                    height: 100%;
+                }
+                .mark {
+                    position: absolute;
+                    top: var(--at);
+                    left: 0;
+                    right: 0;
+                    border-top: 1px solid color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
+                }
+                /* On its line, but never over the plot's edge. */
+                .value {
+                    top: clamp(8px, var(--at), calc(100% - 8px));
+                    left: 3px;
+                    transform: translateY(-50%);
+                    font-variant-numeric: tabular-nums;
+                }
+                /* A block rather than the shared flex box, whose text can't end in an ellipsis. */
+                .look-plate.look-legend {
+                    display: block;
+                    top: 3px;
+                    right: 3px;
+                    max-width: calc(100% - 6px);
+                    box-sizing: border-box;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                }
+                .caption {
+                    flex: none;
+                    padding-top: 2px;
+                    font-size: 10.5px;
+                    line-height: 14px;
+                    color: var(--secondary-text-color);
+                    text-align: center;
+                    overflow: hidden;
+                    white-space: nowrap;
+                    text-overflow: ellipsis;
+                }
+                .bar,
+                .under {
+                    fill: var(--rain-gauge-fill-color, #04acff);
+                }
+                .bar {
+                    opacity: 0.8;
+                }
+                .bar.active {
+                    opacity: 1;
+                }
+                .under {
+                    opacity: 0.3;
+                }
+                .stroke {
+                    fill: none;
+                    stroke: var(--rain-gauge-fill-color, #04acff);
+                    stroke-width: 1.5px;
+                    vector-effect: non-scaling-stroke;
+                }
+                .cursor {
+                    stroke: var(--secondary-text-color);
+                    stroke-width: 1px;
+                    vector-effect: non-scaling-stroke;
+                }
+                .look-tip {
+                    bottom: calc(100% + 4px);
+                }
+            `
+    ];
   }
 };
 __decorateClass([
@@ -914,14 +1060,17 @@ __decorateClass([
   n4()
 ], CompactRainGaugeChart.prototype, "heading", 2);
 __decorateClass([
-  n4()
-], CompactRainGaugeChart.prototype, "brief", 2);
+  n4({ type: Boolean })
+], CompactRainGaugeChart.prototype, "caption", 2);
 __decorateClass([
   n4()
 ], CompactRainGaugeChart.prototype, "language", 2);
 __decorateClass([
   r5()
 ], CompactRainGaugeChart.prototype, "active", 2);
+__decorateClass([
+  r5()
+], CompactRainGaugeChart.prototype, "plotHeight", 2);
 CompactRainGaugeChart = __decorateClass([
   t3("compact-rain-gauge-chart")
 ], CompactRainGaugeChart);
@@ -940,8 +1089,8 @@ function roundValues(top) {
   }
   return values.reverse();
 }
-function marksUnder(top, candidates) {
-  const pixels = (value) => heightOf(value, top) * (PLOT_HEIGHT / HEIGHT);
+function marksUnder(top, candidates, plotHeight = PLOT_HEIGHT) {
+  const pixels = (value) => heightOf(value, top) * (plotHeight / HEIGHT);
   const marks = [];
   for (const value of candidates) {
     const clear = marks.every((mark) => Math.abs(pixels(value) - pixels(mark)) >= MARK_GAP);
@@ -966,8 +1115,9 @@ function indexAt(kind, items, share, start, end) {
 }
 
 // src/const.ts
-var CARD_VERSION = "2.2.3";
-var DEFAULT_MAX_LEVEL_MM = 40;
+var CARD_VERSION = "3.0.0";
+var DEFAULT_MAX_LEVEL_MM = 20;
+var DEFAULT_MAX_LEVEL_IN = 0.8;
 var MM_PER_INCH = 25.4;
 
 // src/drop.ts
@@ -1026,6 +1176,41 @@ function drop({ fill, clipId, raining, marks }) {
     </g>
     <path class="outline" d=${OUTLINE}></path>
   `;
+}
+
+// src/editor-parts.ts
+function helperOf(text, name) {
+  const key = `editor.${name}_helper`;
+  const helper = text(key);
+  return helper === key ? void 0 : helper;
+}
+function dropdown(name, values, text) {
+  return {
+    name,
+    required: true,
+    selector: { select: { mode: "dropdown", options: values.map((value) => ({ value, label: text(`editor.${name}_${value}`) })) } }
+  };
+}
+function layoutField(layouts, text) {
+  return dropdown("layout", layouts, text);
+}
+function interactionsSection() {
+  return {
+    type: "expandable",
+    name: "interactions",
+    flatten: true,
+    schema: [
+      { name: "tap_action", selector: { ui_action: { default_action: "more-info" } } },
+      { name: "hold_action", selector: { ui_action: { default_action: "none" } } },
+      { name: "double_tap_action", selector: { ui_action: { default_action: "none" } } }
+    ]
+  };
+}
+function shownField(offered, label) {
+  return {
+    name: "shown",
+    selector: { select: { multiple: true, mode: "list", options: offered.map((value) => ({ value, label: label(value) })) } }
+  };
 }
 
 // src/history.ts
@@ -1152,7 +1337,7 @@ var en_default = {
     invalid_daily_chart_days: "Days in the bars must be a number",
     no_entity: "Sensor not found:",
     no_sensor: "No rain sensor yet. Choose one in the card's settings.",
-    total: "Total",
+    total: "Rainfall",
     rate: "Rate",
     yesterday: "Yesterday",
     week: "Past 7 days",
@@ -1164,7 +1349,9 @@ var en_default = {
     month_short: "30 d",
     daily_chart_short: "Rain, {days} d",
     rate_chart_short: "Rate, {hours} h",
-    total_short: "Total"
+    invalid_layout: "The layout must be normal, compact or upright",
+    invalid_chart_rows: "A chart's rows must be 0.5, 1, 2 or 3",
+    invalid_chart_height: "A chart's height must be a number greater than zero"
   },
   editor: {
     entity: "Rain sensor",
@@ -1172,33 +1359,37 @@ var en_default = {
     hourly_rate_entity: "Rain rate sensor",
     hourly_rate_entity_helper: "How hard it is raining now. Optional.",
     max_level: "Full drop",
-    max_level_helper: "The rain that fills the drop, in the sensor's unit. 40 mm or 1.57 inches when left empty.",
+    max_level_helper: "The rain that fills the drop, in the sensor's unit. 20 mm or 0.8 inches when left empty.",
     is_imperial: "Inches",
     is_imperial_helper: "Reads a sensor without a unit as inches. A sensor with a unit says which it is.",
     fill_drop_colour: "Fill colour",
     border_colour: "Outline colour",
-    language: "Language",
-    language_helper: "Home Assistant's language when left empty.",
     interactions: "Interactions",
     tap_action: "Tap",
     hold_action: "Hold",
     double_tap_action: "Double tap",
-    display: "Display",
     animate_rain: "Rain animation",
     animate_rain_helper: "The surface moves and drops fall while the rate sensor says it rains.",
-    show_scale: "Scale marks",
-    show_intensity: "Intensity bars",
-    show_intensity_helper: "Shows beside the rate whether the rain is light, moderate or heavy.",
-    show_yesterday: "Yesterday's rain",
-    show_week: "Last 7 days",
-    show_month: "Last 30 days",
-    charts: "Charts",
+    show_scale: "Scale marks on the drop",
+    show_intensity: "Intensity bars beside the rate",
     show_daily_chart: "Daily rain bars",
     daily_chart_days: "Days in the bars",
     show_rate_chart: "Rain rate chart",
-    show_rate_chart_helper: "Needs the rain rate sensor.",
     rate_chart_hours: "Hours in the rate chart",
-    rate_chart_hours_helper: "Up to 168, a week. The recorder keeps the rate's history for ten days by default."
+    rate_chart_hours_helper: "Up to 168, a week. The recorder keeps the rate's history for ten days by default.",
+    layout: "Layout",
+    layout_helper: "Each layout has its own least and greatest width. The card's height follows from what it shows.",
+    layout_normal: "Normal",
+    layout_compact: "Compact",
+    layout_upright: "Upright",
+    show_header: "Header",
+    title: "Title",
+    title_helper: "Left empty, the title shown is Rainfall. If a space is set as its content, the title is hidden. With no title and no icon the whole header is hidden.",
+    icon: "Icon",
+    shown: "Details shown",
+    show_totals: "Rain of yesterday and the last 7 and 30 days",
+    daily_chart_rows: "Height of the daily bars, in rows",
+    rate_chart_rows: "Height of the rate chart, in rows"
   },
   intensity: {
     none: "Not raining",
@@ -1220,19 +1411,21 @@ var fi_default = {
     invalid_daily_chart_days: "Pylv\xE4iden p\xE4ivien m\xE4\xE4r\xE4n on oltava luku",
     no_entity: "Sensoria ei l\xF6ydy:",
     no_sensor: "Ei viel\xE4 sadem\xE4\xE4r\xE4n sensoria. Valitse sensori kortin asetuksista.",
-    total: "Kokonaiskertym\xE4",
+    total: "Sadem\xE4\xE4r\xE4",
     rate: "Voimakkuus",
     yesterday: "Eilen",
     week: "7 p\xE4iv\xE4\xE4",
     month: "30 p\xE4iv\xE4\xE4",
     daily_chart: "Sadem\xE4\xE4r\xE4, {days} pv",
     rate_chart: "Sateen voimakkuus, {hours} h",
-    yesterday_short: "1 pv",
+    yesterday_short: "Eilen",
     week_short: "7 pv",
     month_short: "30 pv",
     daily_chart_short: "M\xE4\xE4r\xE4, {days} pv",
     rate_chart_short: "Voimakkuus, {hours} h",
-    total_short: "Kertym\xE4"
+    invalid_layout: "Asettelun on oltava normal, compact tai upright",
+    invalid_chart_rows: "Kaavion rivien on oltava 0,5, 1, 2 tai 3",
+    invalid_chart_height: "Kaavion korkeuden on oltava nollaa suurempi luku"
   },
   editor: {
     entity: "Sadem\xE4\xE4r\xE4n sensori",
@@ -1240,33 +1433,37 @@ var fi_default = {
     hourly_rate_entity: "Sateen voimakkuuden sensori",
     hourly_rate_entity_helper: "Kuinka kovaa sataa juuri nyt. Vapaaehtoinen.",
     max_level: "T\xE4ysi pisara",
-    max_level_helper: "Sadem\xE4\xE4r\xE4, joka t\xE4ytt\xE4\xE4 pisaran, sensorin yksik\xF6ss\xE4. Tyhj\xE4n\xE4 40 mm tai 1,57 tuumaa.",
+    max_level_helper: "Sadem\xE4\xE4r\xE4, joka t\xE4ytt\xE4\xE4 pisaran, sensorin yksik\xF6ss\xE4. Tyhj\xE4n\xE4 20 mm tai 0,8 tuumaa.",
     is_imperial: "Tuumat",
     is_imperial_helper: "Lukee yksik\xF6tt\xF6m\xE4n sensorin arvon tuumina. Sensori, jolla on yksikk\xF6, kertoo sen itse.",
     fill_drop_colour: "T\xE4yt\xF6n v\xE4ri",
     border_colour: "Reunan v\xE4ri",
-    language: "Kieli",
-    language_helper: "Tyhj\xE4n\xE4 Home Assistantin kieli.",
     interactions: "Toiminnot",
     tap_action: "Napautus",
     hold_action: "Pitk\xE4 painallus",
     double_tap_action: "Kaksoisnapautus",
-    display: "N\xE4kym\xE4",
     animate_rain: "Sadeanimaatio",
     animate_rain_helper: "Pinta liikkuu ja pisaroita putoaa, kun voimakkuuden sensorin mukaan sataa.",
-    show_scale: "Asteikko",
+    show_scale: "Pisaran asteikko",
     show_intensity: "Voimakkuuspalkit",
-    show_intensity_helper: "N\xE4ytt\xE4\xE4 voimakkuuden vieress\xE4, onko sade heikkoa, kohtalaista vai voimakasta.",
-    show_yesterday: "Eilinen sadem\xE4\xE4r\xE4",
-    show_week: "Viimeiset 7 p\xE4iv\xE4\xE4",
-    show_month: "Viimeiset 30 p\xE4iv\xE4\xE4",
-    charts: "Kaaviot",
     show_daily_chart: "P\xE4ivitt\xE4iset sadem\xE4\xE4r\xE4t",
     daily_chart_days: "P\xE4ivi\xE4 pylv\xE4iss\xE4",
     show_rate_chart: "Sateen voimakkuuden kaavio",
-    show_rate_chart_helper: "Tarvitsee voimakkuuden sensorin.",
     rate_chart_hours: "Tunteja voimakkuuden kaaviossa",
-    rate_chart_hours_helper: "Enint\xE4\xE4n 168 eli viikko. Tallennin s\xE4ilytt\xE4\xE4 historiaa oletuksena kymmenen p\xE4iv\xE4\xE4."
+    rate_chart_hours_helper: "Enint\xE4\xE4n 168 eli viikko. Tallennin s\xE4ilytt\xE4\xE4 historiaa oletuksena kymmenen p\xE4iv\xE4\xE4.",
+    layout: "Asettelu",
+    layout_helper: "Jokainen asettelu m\xE4\xE4r\xE4\xE4 oman minimi- ja maksimileveytens\xE4. Kortin korkeus m\xE4\xE4r\xE4ytyy sille valitun sis\xE4ll\xF6n perusteella.",
+    layout_normal: "Normaali",
+    layout_compact: "Tiivis",
+    layout_upright: "Pysty",
+    show_header: "Otsikkorivi",
+    title: "Otsikko",
+    title_helper: "Tyhj\xE4ksi j\xE4tettyn\xE4 otsikkona n\xE4ytet\xE4\xE4n Sadem\xE4\xE4r\xE4. Jos sis\xE4ll\xF6ksi asetetaan v\xE4lily\xF6nti, otsikko piilotetaan. Ilman otsikkoa ja kuvaketta koko otsikkorivi piilotetaan.",
+    icon: "Kuvake",
+    shown: "N\xE4ytett\xE4v\xE4t tiedot",
+    show_totals: "Eilisen sek\xE4 viimeisten 7 ja 30 p\xE4iv\xE4n sadem\xE4\xE4r\xE4",
+    daily_chart_rows: "Sadem\xE4\xE4r\xE4kaavion korkeus rivein\xE4",
+    rate_chart_rows: "Voimakkuuskaavion korkeus rivein\xE4"
   },
   intensity: {
     none: "Ei sada",
@@ -1299,8 +1496,7 @@ var pt_br_default = {
     week_short: "7 d",
     month_short: "30 d",
     daily_chart_short: "Chuva, {days} d",
-    rate_chart_short: "Intensidade, {hours} h",
-    total_short: "Total"
+    rate_chart_short: "Intensidade, {hours} h"
   },
   editor: {
     entity: "Sensor de chuva",
@@ -1308,31 +1504,22 @@ var pt_br_default = {
     hourly_rate_entity: "Sensor de intensidade da chuva",
     hourly_rate_entity_helper: "Qu\xE3o forte est\xE1 chovendo agora. Opcional.",
     max_level: "Gota cheia",
-    max_level_helper: "A chuva que enche a gota, na unidade do sensor. Se ficar vazio, 40 mm ou 1,57 polegada.",
+    max_level_helper: "A chuva que enche a gota, na unidade do sensor. Se ficar vazio, 20 mm ou 0,8 polegada.",
     is_imperial: "Polegadas",
     is_imperial_helper: "L\xEA um sensor sem unidade como polegadas. Se o sensor tiver unidade, ela \xE9 usada.",
     fill_drop_colour: "Cor do preenchimento",
     border_colour: "Cor do contorno",
-    language: "Idioma",
-    language_helper: "Se ficar vazio, usa o idioma do Home Assistant.",
     interactions: "Intera\xE7\xF5es",
     tap_action: "Toque",
     hold_action: "Segurar",
     double_tap_action: "Toque duplo",
-    display: "Exibi\xE7\xE3o",
     animate_rain: "Anima\xE7\xE3o de chuva",
     animate_rain_helper: "A superf\xEDcie se mexe e gotas caem enquanto o sensor de intensidade indicar chuva.",
     show_scale: "Marca\xE7\xF5es da escala",
     show_intensity: "Barras de intensidade",
-    show_intensity_helper: "Mostra ao lado da intensidade se a chuva \xE9 fraca, moderada ou forte.",
-    show_yesterday: "Chuva de ontem",
-    show_week: "\xDAltimos 7 dias",
-    show_month: "\xDAltimos 30 dias",
-    charts: "Gr\xE1ficos",
     show_daily_chart: "Barras de chuva por dia",
     daily_chart_days: "Dias nas barras",
     show_rate_chart: "Gr\xE1fico de intensidade da chuva",
-    show_rate_chart_helper: "Precisa do sensor de intensidade da chuva.",
     rate_chart_hours: "Horas no gr\xE1fico de intensidade",
     rate_chart_hours_helper: "At\xE9 168, ou seja, uma semana. Por padr\xE3o, o recorder guarda o hist\xF3rico de intensidade por dez dias."
   },
@@ -1379,32 +1566,73 @@ function browserLanguage() {
   return document.documentElement.lang || navigator.language || "en";
 }
 
+// src/size.ts
+var LAYOUTS = ["normal", "compact", "upright"];
+var ROW = 56;
+var ROW_GAP = 8;
+var PART_GAP = 10;
+var DROP_ROWS = { normal: 2, compact: 1, upright: 3 };
+function rowsOf(parts) {
+  const fixed = DROP_ROWS[parts.layout] + (parts.header ? 1 : 0) + (parts.totals ? 1 : 0);
+  const charts = parts.charts.reduce(
+    (sum, chart) => sum + (chart.pixels === void 0 ? chart.rows : (chart.pixels + PART_GAP) / (ROW + ROW_GAP)),
+    0
+  );
+  return fixed + Math.ceil(charts - 1e-9);
+}
+function heightOf2(rows) {
+  return rows * (ROW + ROW_GAP) - ROW_GAP;
+}
+
 // src/types.ts
 var DEFAULTS = {
+  show_header: false,
   animate_rain: true,
   show_scale: true,
   show_intensity: true,
-  show_yesterday: false,
-  show_week: false,
-  show_month: false,
+  show_totals: false,
   show_daily_chart: false,
   daily_chart_days: 14,
+  daily_chart_rows: 1,
   show_rate_chart: false,
   rate_chart_hours: 24,
+  rate_chart_rows: 1,
   is_imperial: false
 };
-function checkNumbers(config, editing = false) {
+var CHART_ROWS = [0.5, 1, 2, 3];
+function checkOptions(config, editing = false) {
+  const refuse = (key) => {
+    throw new Error(translate(browserLanguage(), `common.invalid_${key}`));
+  };
   const isNumber = (value) => typeof value === "number" && Number.isFinite(value);
+  if (config.layout != null && !LAYOUTS.includes(config.layout)) {
+    refuse("layout");
+  }
   const level = config.max_level;
   if (level != null && !(isNumber(level) && (editing || level > 0))) {
-    throw new Error(translate(browserLanguage(), "common.invalid_max_level"));
+    refuse("max_level");
   }
   for (const key of ["daily_chart_days", "rate_chart_hours"]) {
     const value = config[key];
     if (value != null && !isNumber(value)) {
-      throw new Error(translate(browserLanguage(), `common.invalid_${key}`));
+      refuse(key);
     }
   }
+  for (const key of ["daily_chart_rows", "rate_chart_rows"]) {
+    const value = config[key];
+    if (value != null && !CHART_ROWS.includes(value)) {
+      refuse("chart_rows");
+    }
+  }
+  for (const key of ["daily_chart_height", "rate_chart_height"]) {
+    const value = config[key];
+    if (value != null && !(isNumber(value) && value > 0)) {
+      refuse("chart_height");
+    }
+  }
+}
+function layoutOf(config) {
+  return config.layout ?? "normal";
 }
 function option(config, key) {
   const value = config[key];
@@ -1417,104 +1645,77 @@ var OPTIONAL = [
   "max_level",
   "border_colour",
   "fill_drop_colour",
-  "language",
+  "icon",
   "daily_chart_days",
   "rate_chart_hours"
 ];
-function languageName(code, viewer) {
-  try {
-    const name = new Intl.DisplayNames([viewer], { type: "language" }).of(code);
-    return name ? name.charAt(0).toUpperCase() + name.slice(1) : code;
-  } catch {
-    return code;
-  }
+var ROWS = ["daily_chart_rows", "rate_chart_rows"];
+var PARTS = ["show_scale", "show_intensity", "show_totals", "show_daily_chart", "show_rate_chart"];
+var RATE_PARTS = ["show_intensity", "show_rate_chart"];
+function offeredParts(config) {
+  return PARTS.filter((part) => Boolean(config.hourly_rate_entity) || !RATE_PARTS.includes(part));
 }
-function schema(viewer) {
+function schema(viewer, data, text) {
   const sensor = { entity: { domain: "sensor" } };
   const toggle = (name) => ({ name, selector: { boolean: {} } });
+  const count = (name, min, max) => ({ name, selector: { number: { min, max, step: 1, mode: "box" } } });
+  const number = new Intl.NumberFormat(viewer);
+  const rows = (name) => ({
+    name,
+    required: true,
+    selector: {
+      select: { mode: "dropdown", options: CHART_ROWS.map((value) => ({ value: String(value), label: number.format(value) })) }
+    }
+  });
+  const shown = data.shown;
   return [
+    layoutField(LAYOUTS, text),
+    toggle("show_header"),
+    ...data.show_header ? [
+      { name: "title", selector: { text: {} } },
+      { name: "icon", selector: { icon: {} } }
+    ] : [],
     { name: "entity", required: true, selector: sensor },
     { name: "hourly_rate_entity", selector: sensor },
-    {
-      name: "language",
-      selector: {
-        select: {
-          mode: "dropdown",
-          options: LANGUAGE_CODES.map((code) => ({ value: code, label: languageName(code, viewer) }))
-        }
-      }
-    },
-    {
-      type: "expandable",
-      name: "display",
-      flatten: true,
-      schema: [
-        { name: "max_level", selector: { number: { min: 0, step: "any", mode: "box" } } },
-        toggle("is_imperial"),
-        {
-          type: "grid",
-          name: "",
-          schema: [
-            toggle("animate_rain"),
-            toggle("show_scale"),
-            toggle("show_intensity"),
-            toggle("show_yesterday"),
-            toggle("show_week"),
-            toggle("show_month")
-          ]
-        },
-        {
-          type: "grid",
-          name: "",
-          schema: [
-            { name: "fill_drop_colour", selector: { text: {} } },
-            { name: "border_colour", selector: { text: {} } }
-          ]
-        }
-      ]
-    },
-    {
-      type: "expandable",
-      name: "charts",
-      flatten: true,
-      schema: [
-        {
-          type: "grid",
-          name: "",
-          schema: [
-            toggle("show_daily_chart"),
-            { name: "daily_chart_days", selector: { number: { min: 2, max: 60, step: 1, mode: "box" } } },
-            toggle("show_rate_chart"),
-            {
-              name: "rate_chart_hours",
-              selector: { number: { min: 1, max: MAX_RATE_CHART_HOURS, step: 1, mode: "box" } }
-            }
-          ]
-        }
-      ]
-    },
-    {
-      type: "expandable",
-      name: "interactions",
-      flatten: true,
-      schema: [
-        { name: "tap_action", selector: { ui_action: { default_action: "more-info" } } },
-        { name: "hold_action", selector: { ui_action: { default_action: "none" } } },
-        { name: "double_tap_action", selector: { ui_action: { default_action: "none" } } }
-      ]
-    }
+    toggle("is_imperial"),
+    { name: "max_level", selector: { number: { min: 0, step: "any", mode: "box" } } },
+    shownField(offeredParts(data), (part) => text(`editor.${part}`)),
+    ...shown.includes("show_daily_chart") ? [count("daily_chart_days", 2, 60), rows("daily_chart_rows")] : [],
+    ...shown.includes("show_rate_chart") ? [count("rate_chart_hours", 1, MAX_RATE_CHART_HOURS), rows("rate_chart_rows")] : [],
+    ...data.hourly_rate_entity ? [toggle("animate_rain")] : [],
+    { name: "fill_drop_colour", selector: { text: {} } },
+    { name: "border_colour", selector: { text: {} } },
+    interactionsSection()
   ];
 }
 function formData(config) {
-  return { ...DEFAULTS, ...config };
+  const data = { ...DEFAULTS, ...config, layout: layoutOf(config) };
+  for (const key of ROWS) {
+    data[key] = String(data[key]);
+  }
+  data.shown = offeredParts(config).filter((part) => option(config, part));
+  return data;
 }
-function configOf(data) {
-  const config = { ...data };
+function configOf(data, offered) {
+  const { shown, ...rest } = data;
+  const config = rest;
+  for (const part of offered) {
+    config[part] = shown.includes(part);
+  }
+  for (const key of ROWS) {
+    config[key] = Number(data[key]);
+  }
+  if (config.layout === "normal") {
+    delete config.layout;
+  }
   for (const key of OPTIONAL) {
     const value = config[key];
     if (value === void 0 || value === null || String(value).trim() === "") {
       delete config[key];
     }
+  }
+  if (!config.title) {
+    delete config.title;
   }
   for (const [key, value] of Object.entries(DEFAULTS)) {
     if (config[key] === value) {
@@ -1531,9 +1732,9 @@ var CompactRainGaugeCardEditor = class extends i4 {
       entity: ""
     };
   }
-  /** A number option the form can't show sends Home Assistant to the YAML editor instead. */
+  /** An option the form can't show sends Home Assistant to the YAML editor instead. */
   setConfig(config) {
-    checkNumbers(config, true);
+    checkOptions(config, true);
     this.config = { ...config };
   }
   render() {
@@ -1541,32 +1742,22 @@ var CompactRainGaugeCardEditor = class extends i4 {
       return A;
     }
     const data = formData(this.config);
+    const language = this.hass.locale?.language ?? this.hass.language ?? browserLanguage();
+    const text = (key) => translate(language, key);
     return b2`
             <ha-form
                 .hass=${this.hass}
                 .data=${data}
-                .schema=${schema(this.language())}
-                .computeLabel=${(entry) => this.text(`editor.${entry.name}`)}
-                .computeHelper=${(entry) => this.helper(entry.name)}
+                .schema=${schema(language, data, text)}
+                .computeLabel=${(entry) => text(`editor.${entry.name}`)}
+                .computeHelper=${(entry) => helperOf(text, entry.name)}
                 @value-changed=${this.valueChanged}
             ></ha-form>
         `;
   }
   valueChanged(event) {
-    this.config = configOf(event.detail.value);
+    this.config = configOf(event.detail.value, offeredParts(this.config));
     this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: this.config }, bubbles: true, composed: true }));
-  }
-  text(key) {
-    return translate(this.language(), key);
-  }
-  helper(name) {
-    const key = `editor.${name}_helper`;
-    const helper = translate(this.language(), key);
-    return helper === key ? void 0 : helper;
-  }
-  /** The editor speaks the viewer's language, not the one chosen for the card. */
-  language() {
-    return this.hass?.locale?.language ?? this.hass?.language ?? browserLanguage();
   }
 };
 __decorateClass([
@@ -1599,7 +1790,7 @@ function isInches(unit) {
   return ["in", "inch", "inches", "\u2033", '"'].includes(unit.split("/")[0].trim().toLowerCase());
 }
 function maxLevelOf(config, unit) {
-  return config.max_level ?? (isInches(unit) ? DEFAULT_MAX_LEVEL_MM / MM_PER_INCH : DEFAULT_MAX_LEVEL_MM);
+  return config.max_level ?? (isInches(unit) ? DEFAULT_MAX_LEVEL_IN : DEFAULT_MAX_LEVEL_MM);
 }
 function fillOf(value, maxLevel) {
   if (value === null || value <= 0 || maxLevel <= 0) {
@@ -1667,68 +1858,15 @@ registry.customCards.push({
 });
 var REFRESH_INTERVAL = 15 * 6e4;
 var DAY_RECHECK = 6e4;
-var OPTIONAL_PARTS = ["rate-chart", "daily-chart", "extras"];
+var COLUMNS = { normal: [9, 12, 12], compact: [6, 6, 9], upright: [4, 4, 5] };
 var instances = 0;
-function breakable(text) {
-  return text.replace(/[\u00a0\u202f]/g, " ");
-}
-function labelledFits(gauge) {
-  const figures = gauge.querySelector(".figures");
-  const figuresFit = !figures || figures.scrollHeight <= figures.clientHeight + 1;
-  return figuresFit && gauge.scrollHeight <= gauge.clientHeight + 1;
-}
-function fitExtras(content) {
-  const extras = content.querySelector(".extras");
-  if (!extras) {
-    return;
-  }
-  extras.style.height = getComputedStyle(extras).height;
-  extras.classList.remove("stacked");
-  const texts = [...extras.querySelectorAll(".extra .label, .extra .amount")];
-  extras.classList.toggle(
-    "stacked",
-    texts.some((text) => text.scrollWidth > text.clientWidth)
-  );
-  extras.style.height = "";
-}
-function fitCard(content) {
-  const gauge = content.querySelector(".gauge");
-  content.classList.remove(...OPTIONAL_PARTS.map((part) => `hide-${part}`));
-  gauge?.classList.remove("short", "no-drop");
-  fitExtras(content);
-  for (const part of OPTIONAL_PARTS) {
-    const fits = content.scrollHeight <= content.clientHeight + 1;
-    if (fits && (!gauge || labelledFits(gauge))) {
-      break;
-    }
-    content.classList.add(`hide-${part}`);
-  }
-  if (!gauge) {
-    return;
-  }
-  gauge.classList.toggle("short", !labelledFits(gauge));
-  const style = getComputedStyle(gauge);
-  const height = gauge.clientHeight - (parseFloat(style.paddingTop) || 0) - (parseFloat(style.paddingBottom) || 0);
-  gauge.style.setProperty("--drop-width", `${Math.max(Math.round(height * DROP_WIDTH / DROP_HEIGHT), 0)}px`);
-  gauge.classList.toggle("no-drop", gauge.classList.contains("short") && gauge.scrollWidth > gauge.clientWidth + 1);
-}
 var CompactRainGaugeCard = class extends i4 {
   constructor() {
     super(...arguments);
     /** Each card clips its own drop, so two cards on one page never share the clip. */
     this.clipId = `compact-rain-gauge-${++instances}`;
-    this.gestures = new GestureDetector(
-      () => this.config,
-      (gesture) => this.act(gesture)
-    );
-    /** Fits the card again whenever its size, or the gauge's, changes: its width lays out the totals, its height the parts. */
-    this.resizer = typeof ResizeObserver === "undefined" ? void 0 : new ResizeObserver(() => {
-      const content = this.renderRoot.querySelector(".content");
-      if (content) {
-        fitCard(content);
-      }
-    });
-    this.observed = [];
+    /** One for each sensor the card's parts open. */
+    this.gestures = /* @__PURE__ */ new Map();
     /** When the recorder was last asked, or 0 when it is to be asked again at the next update. */
     this.fetchedAt = 0;
     this.fetching = false;
@@ -1745,22 +1883,27 @@ var CompactRainGaugeCard = class extends i4 {
     if (!config || config.entity != null && typeof config.entity !== "string") {
       throw new Error(translate(browserLanguage(), "common.invalid_configuration"));
     }
-    checkNumbers(config);
+    checkOptions(config);
     this.config = { ...config, entity: config.entity ?? "" };
     this.days = void 0;
     this.rates = void 0;
     this.fetchedAt = 0;
   }
   getCardSize() {
-    return 2 + this.parts();
+    return this.rows();
   }
-  /** Two rows of a sections view and half its width, and a row more for the totals and for each chart. */
+  /**
+   * The rows are the card's only height, so a sections view can't set them by hand, and each layout has the widths
+   * its texts were fitted to.
+   */
   getGridOptions() {
-    return { columns: 6, rows: 2 + this.parts(), min_columns: 3, min_rows: 1 };
+    const [least, columns, most] = COLUMNS[this.config ? layoutOf(this.config) : "normal"];
+    const rows = this.rows();
+    return { columns, rows, min_columns: least, max_columns: most, min_rows: rows, max_rows: rows };
   }
   /**
    * A card taken off the page and put back, as a masonry view does when it moves cards between columns, isn't
-   * rendered again by itself: the update watches its size again, and asks the recorder if the days are old.
+   * rendered again by itself: the update asks the recorder if the days are old.
    */
   connectedCallback() {
     super.connectedCallback();
@@ -1770,9 +1913,8 @@ var CompactRainGaugeCard = class extends i4 {
   disconnectedCallback() {
     super.disconnectedCallback();
     clearInterval(this.timer);
-    this.gestures.dispose();
-    this.resizer?.disconnect();
-    this.observed = [];
+    this.gestures.forEach((gestures) => gestures.dispose());
+    this.gestures.clear();
   }
   shouldUpdate(changed) {
     if (!this.config || changed.size > 1 || !changed.has("hass")) {
@@ -1787,18 +1929,6 @@ var CompactRainGaugeCard = class extends i4 {
     );
   }
   updated() {
-    const watched = [this.renderRoot.querySelector(".gauge"), this.renderRoot.querySelector(".content")].filter(
-      (element) => element !== null
-    );
-    if (watched.length !== this.observed.length || watched.some((element, index) => element !== this.observed[index])) {
-      this.resizer?.disconnect();
-      watched.forEach((element) => this.resizer?.observe(element));
-      this.observed = watched;
-    }
-    const content = this.renderRoot.querySelector(".content");
-    if (content) {
-      fitCard(content);
-    }
     if (this.isStale()) {
       void this.refresh();
     }
@@ -1858,12 +1988,7 @@ var CompactRainGaugeCard = class extends i4 {
     if (!config) {
       return 0;
     }
-    const needs = [
-      option(config, "show_daily_chart") ? this.chartDays() : 0,
-      option(config, "show_month") ? LOOKBACK_DAYS : 0,
-      option(config, "show_week") ? WEEK_DAYS : 0,
-      option(config, "show_yesterday") ? 2 : 0
-    ];
+    const needs = [option(config, "show_daily_chart") ? this.chartDays() : 0, option(config, "show_totals") ? LOOKBACK_DAYS : 0];
     return Math.max(...needs);
   }
   chartDays() {
@@ -1872,15 +1997,29 @@ var CompactRainGaugeCard = class extends i4 {
   rateHours() {
     return this.config ? Math.min(Math.max(option(this.config, "rate_chart_hours"), 1), MAX_RATE_CHART_HOURS) : 0;
   }
-  /** How many parts go under the drop: the totals, and each chart. */
+  /** A chart's height as the options give it, or nothing when the chart isn't shown. The rate chart needs its sensor. */
+  chartSize(chart) {
+    const config = this.config;
+    if (!config || !option(config, `show_${chart}_chart`) || chart === "rate" && !config.hourly_rate_entity) {
+      return void 0;
+    }
+    return { rows: option(config, `${chart}_chart_rows`), pixels: config[`${chart}_chart_height`] };
+  }
+  /** The header's title, the card's own when the option is left out. A blank title is no title. */
+  headerTitle() {
+    return this.config?.title ? this.config.title.trim() : this.text("common.total");
+  }
   parts() {
     const config = this.config;
-    if (!config) {
-      return 0;
-    }
-    const totals = option(config, "show_yesterday") || option(config, "show_week") || option(config, "show_month");
-    const rate = option(config, "show_rate_chart") && !!config.hourly_rate_entity;
-    return [totals, option(config, "show_daily_chart"), rate].filter(Boolean).length;
+    return {
+      layout: config ? layoutOf(config) : "normal",
+      header: !!config && option(config, "show_header") && (this.headerTitle() !== "" || !!config.icon),
+      totals: !!config && option(config, "show_totals"),
+      charts: [this.chartSize("daily"), this.chartSize("rate")].filter((size) => size !== void 0)
+    };
+  }
+  rows() {
+    return rowsOf(this.parts());
   }
   /** The days from the recorder, with today's rain from the sensor's state where that is what it measures. */
   liveDays(entity) {
@@ -1898,120 +2037,177 @@ var CompactRainGaugeCard = class extends i4 {
       return A;
     }
     const config = this.config;
-    if (!config.entity) {
-      return b2`<ha-card><div class="missing">${this.text("common.no_sensor")}</div></ha-card>`;
-    }
-    const entity = this.hass.states[config.entity];
+    const entity = config.entity ? this.hass.states[config.entity] : void 0;
     if (!entity) {
-      return b2`<ha-card><div class="missing">${this.text("common.no_entity")} ${config.entity}</div></ha-card>`;
+      const problem = config.entity ? `${this.text("common.no_entity")} ${config.entity}` : this.text("common.no_sensor");
+      return b2`<ha-card style="height: ${heightOf2(this.rows())}px"><div class="missing">${problem}</div></ha-card>`;
     }
     const language = this.language();
     const unit = unitOf(entity, config);
     const days = this.liveDays(entity);
-    const maxLevel = maxLevelOf(config, unit);
-    const fill = fillOf(valueOf(entity), maxLevel);
-    const total = breakable(formatReading(this.hass, entity, unit, language));
-    const label = this.text("common.total");
+    const { layout, header, charts } = this.parts();
     const rateId = config.hourly_rate_entity;
     const rateEntity = rateId ? this.hass.states[rateId] : void 0;
     const rateUnit = unitOf(rateEntity, config);
-    const rateValue = valueOf(rateEntity);
-    const rate = rateId ? breakable(formatReading(this.hass, rateEntity, rateUnit, language, true)) : void 0;
-    const raining = rateValue !== null && rateValue > 0;
-    const intensity = intensityOf(rateValue, rateUnit);
-    const intensityText = this.text(`intensity.${intensity}`);
-    const showIntensity = rateValue !== null && option(config, "show_intensity");
-    const tappable = isTappable(config);
+    const loose = charts.every((chart) => chart.pixels !== void 0);
+    const parts = [
+      header ? this.header() : A,
+      this.gauge(entity, unit, rateEntity, rateUnit, language),
+      this.totals(days, unit, language),
+      this.dailyChart(days, unit, language),
+      this.rateChart(rateEntity, rateUnit, language)
+    ].filter((part) => part !== A);
     return b2`
-            <ha-card
-                class=${tappable ? "tappable" : ""}
-                style=${[this.colours(), this.autoHeight()].filter(Boolean).join("; ")}
-                role=${tappable ? "button" : A}
-                tabindex=${tappable ? "0" : A}
-                aria-label=${[`${label} ${total}`, rate ? `${this.text("common.rate")} ${rate}` : "", showIntensity ? intensityText : ""].filter(Boolean).join(", ")}
-                @pointerdown=${() => this.gestures.pointerDown()}
-                @pointerup=${() => this.gestures.pointerUp()}
-                @pointercancel=${() => this.gestures.pointerUp()}
-                @pointerleave=${() => this.gestures.pointerUp()}
-                @click=${() => this.gestures.click()}
-                @keydown=${(event) => this.gestures.key(event)}
-            >
-                <div class="content">
-                    <div class="gauge">
-                        <div class="drop">
-                            <svg viewBox="0 0 ${DROP_WIDTH} ${DROP_HEIGHT}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
-                                ${drop({
-      fill,
-      clipId: this.clipId,
-      raining: raining && option(config, "animate_rain"),
-      marks: option(config, "show_scale") ? scaleMarks(maxLevel) : []
-    })}
-                            </svg>
-                        </div>
-                        <div class="figures">
-                            <div class="figure total">
-                                <span class="label"
-                                    ><span class="long">${label}</span><span class="brief">${this.text("common.total_short")}</span></span
-                                >
-                                <span class="value">${total}</span>
-                            </div>
-                            ${rate === void 0 ? A : b2`<div class="figure rate">
-                                          <span class="label">${this.text("common.rate")}</span>
-                                          <span class="value"
-                                              >${rate}${showIntensity ? b2`<wbr />${this.intensity(intensity, intensityText)}` : A}</span
-                                          >
-                                      </div>`}
-                        </div>
-                    </div>
-                    ${this.extras(days, unit, language)} ${this.dailyChart(days, unit, language)}
-                    ${this.rateChart(rateEntity, rateUnit, language)}
+            <ha-card style=${[this.colours(), this.ownHeight()].filter(Boolean).join("; ")}>
+                <div class="content ${layout} ${loose ? "loose" : ""}">
+                    <i class="edge"></i>
+                    ${parts.map((part, index) => index === 0 ? part : b2`<i class="gap"></i>${part}`)}
+                    <i class="edge"></i>
                 </div>
             </ha-card>
         `;
   }
+  header() {
+    const icon = this.config?.icon;
+    const title = this.headerTitle();
+    return b2`<div class="look-header">
+            ${icon ? b2`<span class="look-disc"><ha-icon .icon=${icon}></ha-icon></span>` : A}
+            ${title ? b2`<span class="look-title" title=${title}>${title}</span>` : A}
+        </div>`;
+  }
+  /**
+   * The drop and the figures beside or under it. The drop and the total open the rain sensor, and the rate its own,
+   * but in the compact layout, whose lines are too low to be touched apart, all of it opens the rain sensor.
+   */
+  gauge(entity, unit, rateEntity, rateUnit, language) {
+    const { hass, config } = this;
+    if (!hass || !config) {
+      return A;
+    }
+    const layout = layoutOf(config);
+    const maxLevel = maxLevelOf(config, unit);
+    const raining = (valueOf(rateEntity) ?? 0) > 0;
+    const label = this.text("common.total");
+    const total = formatReading(hass, entity, unit, language);
+    const picture = b2`<svg viewBox="0 0 ${DROP_WIDTH} ${DROP_HEIGHT}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+            ${drop({
+      fill: fillOf(valueOf(entity), maxLevel),
+      clipId: this.clipId,
+      raining: raining && option(config, "animate_rain"),
+      marks: option(config, "show_scale") ? scaleMarks(maxLevel) : []
+    })}
+        </svg>`;
+    const totalFigure = b2`${layout === "normal" ? b2`<span class="label" title=${label}>${label}</span>` : A}
+            <span class="value" title=${total}>${total}</span>`;
+    const rateId = config.hourly_rate_entity;
+    const rateLabel = this.text("common.rate");
+    const rate = rateId ? formatReading(hass, rateEntity, rateUnit, language, true) : "";
+    const intensity = intensityOf(valueOf(rateEntity), rateUnit);
+    const intensityText = this.text(`intensity.${intensity}`);
+    const showIntensity = valueOf(rateEntity) !== null && option(config, "show_intensity");
+    const rateName = [`${rateLabel} ${rate}`, showIntensity ? intensityText : ""].filter(Boolean).join(", ");
+    const rateFigure = b2`${layout === "normal" ? b2`<span class="label" title=${rateLabel}>${rateLabel}</span>` : A}
+            <span class="value" title=${rate}>${rate}${showIntensity ? this.intensity(intensity, intensityText) : A}</span>`;
+    if (layout === "compact") {
+      const name = [`${label} ${total}`, rateId ? rateName : ""].filter(Boolean).join(", ");
+      return this.opener(
+        config.entity,
+        "gauge",
+        name,
+        b2`<div class="drop">${picture}</div>
+                    <div class="figures">
+                        <div class="total">${totalFigure}</div>
+                        ${rateId ? b2`<div class="rate">${rateFigure}</div>` : A}
+                    </div>`
+      );
+    }
+    return b2`<div class="gauge">
+            ${this.opener(config.entity, "drop", "", picture)}
+            <div class="figures">
+                ${this.opener(config.entity, "total", `${label} ${total}`, totalFigure)}
+                ${rateId ? this.opener(rateId, "rate", rateName, rateFigure) : A}
+            </div>
+        </div>`;
+  }
+  /**
+   * A part of the card that opens a sensor, with the card's actions. One with no name repeats what another part
+   * does, so a keyboard and a screen reader pass it by.
+   */
+  opener(entity, name, label, content) {
+    if (!this.config || !this.hass?.states[entity] || !isTappable(this.config)) {
+      return b2`<div class=${name}>${content}</div>`;
+    }
+    const gestures = this.gesturesFor(entity);
+    return b2`<div
+            class="${name} opens"
+            role=${label ? "button" : A}
+            tabindex=${label ? "0" : A}
+            aria-label=${label || A}
+            @pointerdown=${(event) => gestures.pointerDown(event)}
+            @pointerup=${() => gestures.pointerUp()}
+            @pointercancel=${() => gestures.pointerUp()}
+            @pointerleave=${() => gestures.pointerUp()}
+            @click=${() => gestures.click()}
+            @keydown=${(event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        gestures.click();
+      }
+    }}
+        >
+            ${content}
+        </div>`;
+  }
+  gesturesFor(entity) {
+    let gestures = this.gestures.get(entity);
+    if (!gestures) {
+      gestures = new GestureDetector(
+        () => this.config,
+        (gesture) => this.act(entity, gesture)
+      );
+      this.gestures.set(entity, gestures);
+    }
+    return gestures;
+  }
   /** Three bars of rising height, as many filled as it rains hard. */
   intensity(level, text) {
     const filled = barsOf(level);
-    return b2`<span class="intensity ${level}" title=${text} role="img" aria-label=${text}
+    return b2`<span class="intensity" title=${text} role="img" aria-label=${text}
             >${[1, 2, 3].map((bar) => b2`<i class=${bar <= filled ? "on" : ""}></i>`)}</span
         >`;
   }
-  /** Yesterday's rain, and that of the last 7 and 30 days, as the options ask. */
-  extras(days, unit, language) {
+  /** The rain of yesterday, and of the last 7 and 30 days. Dashes until the days are in. */
+  totals(days, unit, language) {
     const config = this.config;
-    if (!config || !days) {
+    if (!config || !option(config, "show_totals")) {
       return A;
     }
-    const wanted = [];
-    if (option(config, "show_yesterday")) {
-      wanted.push(["yesterday", days.length >= 2 ? days[days.length - 2].amount : null]);
-    }
-    if (option(config, "show_week")) {
-      wanted.push(["week", sumOf(days, WEEK_DAYS)]);
-    }
-    if (option(config, "show_month")) {
-      wanted.push(["month", sumOf(days, LOOKBACK_DAYS)]);
-    }
-    if (wanted.length === 0) {
-      return A;
-    }
-    return b2`<div class="extras">
-            ${wanted.map(
-      ([name, amount]) => b2`<span class="extra"
-                        ><span class="label"
-                            ><span class="long">${this.text(`common.${name}`)}</span
-                            ><span class="brief">${this.text(`common.${name}_short`)}</span></span
-                        >
-                        <span class="amount">${amountText(amount, unit, language)}</span></span
+    const wanted = [
+      ["yesterday", days && days.length >= 2 ? days[days.length - 2].amount : null],
+      ["week", days ? sumOf(days, WEEK_DAYS) : null],
+      ["month", days ? sumOf(days, LOOKBACK_DAYS) : null]
+    ];
+    const short = layoutOf(config) !== "normal";
+    const said = wanted.map(([name, amount]) => `${this.text(`common.${name}`)} ${amountText(amount, unit, language)}`);
+    return this.opener(
+      config.entity,
+      "totals",
+      said.join(", "),
+      b2`${wanted.map(
+        ([name, amount], index) => b2`<span class="past" title=${said[index]}
+                        ><span class="name">${this.text(`common.${name}${short ? "_short" : ""}`)}</span
+                        ><b>${short ? bareAmount(amount, unit, language) : amountText(amount, unit, language)}</b></span
                     >`
-    )}
-        </div>`;
+      )}`
+    );
   }
   dailyChart(days, unit, language) {
     const config = this.config;
-    if (!config || !option(config, "show_daily_chart") || !days) {
+    const size = this.chartSize("daily");
+    if (!config || !size) {
       return A;
     }
+    const layout = layoutOf(config);
     const count = this.chartDays();
     const date = new Intl.DateTimeFormat(language, {
       weekday: "short",
@@ -2019,33 +2215,36 @@ var CompactRainGaugeCard = class extends i4 {
       month: "numeric",
       timeZone: this.hass?.config?.time_zone
     });
-    const items = days.slice(-count).map((day) => ({
+    const items = (days ?? []).slice(-count).map((day) => ({
       time: day.time,
       value: day.amount,
-      label: `${date.format(day.time)}: ${amountText(day.amount, unit, language)}`
+      label: () => `${date.format(day.time)}: ${amountText(day.amount, unit, language)}`
     }));
     return b2`<compact-rain-gauge-chart
             class="chart daily-chart"
+            style=${this.chartStyle(size)}
             kind="bars"
             .items=${items}
             .floor=${isInches(unit) ? 0.1 : 2}
             .language=${language}
-            .heading=${this.text("common.daily_chart", { days: String(count) })}
-            .brief=${this.text("common.daily_chart_short", { days: String(count) })}
+            .heading=${this.text(layout === "normal" ? "common.daily_chart" : "common.daily_chart_short", { days: String(count) })}
+            .caption=${layout === "upright"}
         ></compact-rain-gauge-chart>`;
   }
   rateChart(rateEntity, unit, language) {
     const config = this.config;
-    if (!config || !option(config, "show_rate_chart") || !this.rates || !rateEntity) {
+    const size = this.chartSize("rate");
+    if (!config || !size) {
       return A;
     }
+    const layout = layoutOf(config);
     const hours = this.rateHours();
     const end = Date.now();
     const start = end - hours * HOUR;
-    const points = [...this.rates];
+    const points = [...this.rates ?? []];
     const live = valueOf(rateEntity);
-    const changed = Date.parse(rateEntity.last_changed);
-    if (live !== null && Number.isFinite(changed) && changed > (points[points.length - 1]?.time ?? 0)) {
+    const changed = Date.parse(rateEntity?.last_changed ?? "");
+    if (this.rates && live !== null && Number.isFinite(changed) && changed > (points[points.length - 1]?.time ?? 0)) {
       points.push({ time: changed, value: live });
     }
     const perHour = unit.includes("/") ? unit : `${unit}/h`;
@@ -2058,18 +2257,19 @@ var CompactRainGaugeCard = class extends i4 {
     const items = points.filter((point, index) => point.time >= start || (points[index + 1]?.time ?? end) > start).map((point) => ({
       time: Math.max(point.time, start),
       value: point.value,
-      label: `${time.format(point.time)}: ${amountText(point.value, perHour, language)}`
+      label: () => `${time.format(point.time)}: ${amountText(point.value, perHour, language)}`
     }));
     return b2`<compact-rain-gauge-chart
             class="chart rate-chart"
+            style=${this.chartStyle(size)}
             kind="line"
             .items=${items}
             .start=${start}
             .end=${end}
             .floor=${rateFloor(unit)}
             .language=${language}
-            .heading=${this.text("common.rate_chart", { hours: String(hours) })}
-            .brief=${this.text("common.rate_chart_short", { hours: String(hours) })}
+            .heading=${this.text(layout === "normal" ? "common.rate_chart" : "common.rate_chart_short", { hours: String(hours) })}
+            .caption=${layout === "upright"}
         ></compact-rain-gauge-chart>`;
   }
   /** The colours given in the configuration; without them the card follows the theme. */
@@ -2084,23 +2284,29 @@ var CompactRainGaugeCard = class extends i4 {
     return styles.join("; ");
   }
   /**
-   * In a sections view whose rows are left automatic, the card takes the height of the rows it asks for by default
-   * (56 px each and the 8 px gaps between them) rather than its contents', which would leave part of its last row
-   * empty. Given a number of rows, it fills them, and in a masonry view its contents decide.
+   * A chart given in pixels is that high. The others share the room the card has left by their rows, and outside
+   * a sections view, where a pixel height lets the card end where its parts do, have their rows' own height.
    */
-  autoHeight() {
-    const grid = this.config?.grid_options;
-    const older = this.config?.layout_options;
-    const rows = grid ? grid.rows : older?.grid_rows;
-    if (this.layout !== "grid" || typeof rows === "number") {
-      return "";
+  chartStyle(size) {
+    if (size.pixels !== void 0) {
+      return `flex: none; height: ${size.pixels}px`;
     }
-    return `height: ${(2 + this.parts()) * 64 - 8}px`;
+    return this.endsWithParts() ? `flex: none; height: ${heightOf2(size.rows)}px` : `flex: ${size.rows} 1 0`;
   }
-  act(gesture) {
+  /** Whether the card is as high as its parts: outside a sections view, with a chart's height given in pixels. */
+  endsWithParts() {
+    return this.layout !== "grid" && this.parts().charts.some((chart) => chart.pixels !== void 0);
+  }
+  /** The card takes its rows' height itself, as a sections view whose rows are set to automatic gives it none. */
+  ownHeight() {
+    return this.endsWithParts() ? "height: auto" : `height: ${heightOf2(this.rows())}px`;
+  }
+  /** Hands a gesture to Home Assistant, with the sensor of the part it was made on as the actions' entity. */
+  act(entity, gesture) {
+    const { tap_action, hold_action, double_tap_action } = this.config ?? {};
     this.dispatchEvent(
       new CustomEvent("hass-action", {
-        detail: { config: this.config, action: gesture },
+        detail: { config: { entity, tap_action, hold_action, double_tap_action }, action: gesture },
         bubbles: true,
         composed: true
       })
@@ -2110,449 +2316,338 @@ var CompactRainGaugeCard = class extends i4 {
     return Object.entries(values).reduce((text, [name, value]) => text.replace(`{${name}}`, value), translate(this.language(), key));
   }
   language() {
-    return this.config?.language || this.hass?.locale?.language || this.hass?.language || browserLanguage();
+    return this.hass?.locale?.language || this.hass?.language || browserLanguage();
   }
   static get styles() {
-    return i`
-            :host {
-                display: block;
-                height: 100%;
-            }
-
-            ha-card {
-                display: block;
-                height: 100%;
-                box-sizing: border-box;
-                overflow: hidden;
-                container: gauge / inline-size;
-            }
-
-            ha-card.tappable {
-                cursor: pointer;
-            }
-
-            ha-card:focus-visible {
-                outline: 2px solid var(--primary-color);
-                outline-offset: -2px;
-            }
-
-            .content {
-                display: flex;
-                flex-direction: column;
-                height: 100%;
-                overflow: hidden;
-            }
-
-            .gauge {
-                flex: 1 1 auto;
-                display: flex;
-                align-items: stretch;
-                gap: 12px;
-                min-height: 56px;
-                padding: 8px 14px 8px 10px;
-                box-sizing: border-box;
-            }
-
-            /*
-             * As tall as the gauge and as wide as that height calls for, unless the figures need the room. The
-             * drawing is laid over the box rather than in it, so it never makes the gauge taller: the grid, or the
-             * figures, decide the height.
-             */
-            .drop {
-                flex: 0 1 auto;
-                position: relative;
-                width: var(--drop-width, 52px);
-                min-width: 24px;
-                max-width: 45%;
-                min-height: 36px;
-            }
-
-            .drop svg {
-                position: absolute;
-                inset: 0;
-                width: 100%;
-                height: 100%;
-                overflow: visible;
-            }
-
-            .level {
-                transition: transform 0.6s ease;
-            }
-
-            .fill {
-                fill: var(--rain-gauge-fill-color, #04acff);
-            }
-
-            .wave {
-                animation: wave 2.4s linear infinite;
-            }
-
-            @keyframes wave {
-                to {
-                    transform: translateX(-25px);
+    return [
+      lookHeader,
+      i`
+                :host {
+                    display: block;
+                    height: 100%;
+                    --tint: var(--secondary-text-color);
+                    --rain: var(--rain-gauge-fill-color, #04acff);
+                    --outline: var(--rain-gauge-outline-color, var(--secondary-text-color));
                 }
-            }
 
-            .falling {
-                fill: var(--rain-gauge-fill-color, #04acff);
-                opacity: 0;
-                animation: fall 1.35s ease-in infinite;
-            }
-
-            @keyframes fall {
-                0% {
-                    opacity: 0;
-                    transform: translateY(0);
+                ha-card {
+                    display: flex;
+                    flex-direction: column;
+                    box-sizing: border-box;
+                    overflow: hidden;
+                    transition: none;
                 }
-                15% {
-                    opacity: 0.9;
+
+                /*
+                 * The parts in a column, with a gap between each two and an edge above and below. The padding is 16 px
+                 * with the card's border, and 12 px in the compact and upright layouts, which are for narrow cards. The
+                 * border is taken off in the margin, as a panel view sets its width to a 0 without a unit. That makes
+                 * the sum invalid, which leaves a margin at 0 but would leave the padding at 0 too.
+                 */
+                .content {
+                    display: flex;
+                    flex-direction: column;
+                    flex: 1 1 auto;
+                    min-height: 0;
+                    box-sizing: border-box;
+                    margin: calc(0px - var(--ha-card-border-width, 1px));
+                    padding: 16px;
+                    --drop: 84px;
                 }
-                100% {
-                    opacity: 0.9;
-                    transform: translateY(var(--fall));
+                .content.compact,
+                .content.upright {
+                    padding: 12px;
                 }
-            }
-
-            .mark {
-                stroke: var(--rain-gauge-outline-color, var(--secondary-text-color));
-                stroke-width: 1px;
-                vector-effect: non-scaling-stroke;
-                opacity: 0.6;
-            }
-
-            .outline {
-                fill: none;
-                stroke: var(--rain-gauge-outline-color, var(--secondary-text-color));
-                stroke-width: 2px;
-                vector-effect: non-scaling-stroke;
-                stroke-linejoin: round;
-            }
-
-            /* Never narrower than the figures themselves, which are never cut short: the drop gives way instead. */
-            .figures {
-                flex: 1 0 auto;
-                display: flex;
-                flex-direction: column;
-                justify-content: center;
-                gap: 4px;
-            }
-
-            .figure {
-                display: flex;
-                flex-direction: column;
-                min-width: 0;
-            }
-
-            .label,
-            .value {
-                max-width: 100%;
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-            }
-
-            /* A label takes the width the figures have but asks for none, so it is the one cut short. */
-            .figure .label {
-                width: 0;
-                min-width: 100%;
-            }
-
-            .label {
-                font-size: 12px;
-                line-height: 16px;
-                color: var(--secondary-text-color);
-            }
-
-            .value {
-                font-size: 16px;
-                line-height: 20px;
-                font-weight: 500;
-                color: var(--primary-text-color);
-            }
-
-            /*
-             * The bars stand on the text's baseline and reach the top of its digits, whatever the font: an inline
-             * flex box sits on the baseline, and a cap is the height of a capital or a digit.
-             */
-            .intensity {
-                display: inline-flex;
-                align-items: flex-end;
-                vertical-align: baseline;
-                gap: 2px;
-                height: 0.7em;
-                height: 1cap;
-                margin-inline-start: 6px;
-            }
-
-            .intensity i {
-                display: block;
-                width: 3px;
-                border-radius: 1px;
-                background: var(--rain-gauge-fill-color, #04acff);
-                opacity: 0.25;
-            }
-
-            .intensity i:nth-child(1) {
-                height: 40%;
-            }
-            .intensity i:nth-child(2) {
-                height: 70%;
-            }
-            .intensity i:nth-child(3) {
-                height: 100%;
-            }
-            .intensity i.on {
-                opacity: 1;
-            }
-
-            /*
-             * The parts under the drop are tiles of their own, as the packages are in package-tracker-card: the
-             * totals, and each chart with its heading under it. The gap under each is 10 px at every width, so they are
-             * evenly spaced down to the card's edge, and a chart of 54 px takes exactly the 64 px row it asks for.
-             */
-            .extras,
-            .chart {
-                flex: none;
-                margin: 0 10px 10px;
-                padding: 6px 10px;
-                border-radius: 8px;
-                background: var(--secondary-background-color, rgba(127, 127, 127, 0.1));
-            }
-
-            /* The totals in equal columns, each its name over its amount, with a thin line between them. */
-            .extras {
-                display: grid;
-                grid-auto-columns: minmax(0, 1fr);
-                grid-auto-flow: column;
-                column-gap: 21px;
-                line-height: 16px;
-            }
-
-            .extra {
-                position: relative;
-                display: flex;
-                flex-direction: column;
-                min-width: 0;
-            }
-
-            /* The line sits in the middle of the gap, so that every column is as wide as the others. */
-            .extra + .extra::before {
-                content: "";
-                position: absolute;
-                top: 0;
-                bottom: 0;
-                inset-inline-start: -11px;
-                border-inline-start: 1px solid var(--divider-color, rgba(127, 127, 127, 0.3));
-            }
-
-            /* Each on one line, so that fitExtras() can tell when a total doesn't fit its column. */
-            .extra .label {
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-                font-size: 11px;
-            }
-
-            /* An amount is never cut short: when one doesn't fit its column, the totals go one to a row. */
-            .extra .amount {
-                overflow: hidden;
-                white-space: nowrap;
-                font-size: 13px;
-                font-weight: 500;
-                color: var(--primary-text-color);
-            }
-
-            /* One to a row, the name left and the amount right. */
-            .extras.stacked {
-                grid-auto-flow: row;
-            }
-            .extras.stacked .extra {
-                flex-direction: row;
-                justify-content: space-between;
-                gap: 8px;
-            }
-            .extras.stacked .extra + .extra::before {
-                display: none;
-            }
-            .extras.stacked .amount {
-                flex: none;
-            }
-
-            .chart {
-                padding-top: 8px;
-            }
-
-            .content.hide-extras .extras,
-            .content.hide-daily-chart .daily-chart,
-            .content.hide-rate-chart .rate-chart {
-                display: none;
-            }
-
-            .missing {
-                padding: 12px 16px;
-                color: var(--error-color);
-            }
-
-            /* The short names are for the narrowest card. */
-            .brief {
-                display: none;
-            }
-
-            /* Beside the drop but with little room: the drop's own label gets short too. */
-            @container gauge (max-width: 229px) {
-                .total .long {
-                    display: none;
+                /* A row less its padding is 32 px: the drop's height, and the two lines of text beside it. */
+                .content.compact {
+                    --drop: 32px;
                 }
-                .total .brief {
-                    display: inline;
+                .content.upright {
+                    --drop: 56px;
                 }
-            }
 
-            /* Room to spare: larger figures. */
-            @container gauge (min-width: 260px) {
+                .gap,
+                .edge {
+                    display: block;
+                    flex: none;
+                }
+                .gap {
+                    height: 10px;
+                }
+                /* With no chart to take the spare room, the gaps grow first, by up to 12 px each, and the edges take the rest. */
+                .loose .gap {
+                    flex: 1000 0 10px;
+                    height: auto;
+                    max-height: 22px;
+                }
+                .loose .edge {
+                    flex: 1 0 0;
+                }
+
                 .gauge {
-                    gap: 16px;
-                    padding: 10px 18px 10px 14px;
+                    flex: none;
+                    display: flex;
+                    align-items: center;
+                    gap: 14px;
+                    min-width: 0;
                 }
-                .figure .label {
-                    font-size: 14px;
-                    line-height: 18px;
+                .compact .gauge {
+                    gap: 10px;
+                }
+                .upright .gauge {
+                    flex-direction: column;
+                    gap: 6px;
+                }
+
+                .drop {
+                    flex: none;
+                }
+                .drop svg {
+                    display: block;
+                    width: calc(var(--drop) * ${DROP_WIDTH} / ${DROP_HEIGHT});
+                    height: var(--drop);
+                    overflow: visible;
+                }
+
+                .level {
+                    transition: transform 0.6s ease-out;
+                }
+                .fill {
+                    fill: var(--rain);
+                }
+                .wave {
+                    animation: wave 2.4s linear infinite;
+                }
+                @keyframes wave {
+                    to {
+                        transform: translateX(-25px);
+                    }
+                }
+                .falling {
+                    fill: var(--rain);
+                    opacity: 0;
+                    animation: fall 1.35s ease-in infinite;
+                }
+                @keyframes fall {
+                    0% {
+                        opacity: 0;
+                        transform: translateY(0);
+                    }
+                    15% {
+                        opacity: 0.9;
+                    }
+                    100% {
+                        opacity: 0.9;
+                        transform: translateY(var(--fall));
+                    }
+                }
+                .mark {
+                    stroke: var(--outline);
+                    stroke-width: 1px;
+                    vector-effect: non-scaling-stroke;
+                    opacity: 0.6;
+                }
+                .outline {
+                    fill: none;
+                    stroke: var(--outline);
+                    stroke-width: 2px;
+                    vector-effect: non-scaling-stroke;
+                    stroke-linejoin: round;
+                }
+
+                .figures {
+                    flex: 1 1 auto;
+                    display: flex;
+                    flex-direction: column;
+                    min-width: 0;
+                }
+                .upright .figures {
+                    flex: none;
+                    width: 100%;
+                    text-align: center;
+                }
+
+                /* A text that doesn't fit its line is cut short. */
+                .label,
+                .value,
+                .name,
+                .past b {
+                    display: block;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                }
+                .label {
+                    font-size: 12px;
+                    line-height: 16px;
+                    color: var(--secondary-text-color);
                 }
                 .value {
                     font-size: 22px;
-                    line-height: 28px;
+                    line-height: 26px;
+                    font-weight: 500;
+                    color: var(--primary-text-color);
                 }
-                .extras,
-                .chart {
-                    margin: 0 14px 10px;
-                    padding-left: 12px;
-                    padding-right: 12px;
-                }
-            }
-
-            /* Narrow: the drop above the figures, without their labels. */
-            @container gauge (max-width: 179px) {
-                .gauge {
-                    flex-direction: column;
-                    align-items: center;
-                    gap: 4px;
-                    padding: 8px 6px;
-                }
-                .drop {
-                    flex: 1 1 auto;
-                    width: 100%;
-                    max-width: 100%;
-                    min-height: 44px;
-                }
-                .figures {
-                    flex: none;
-                    align-items: center;
-                    gap: 0;
-                    max-width: 100%;
-                }
-                .figure {
-                    align-items: center;
-                    max-width: 100%;
-                }
-                .figure .label,
-                .long {
-                    display: none;
-                }
-                .brief {
-                    display: inline;
-                }
-                /* A figure is never cut short: one too wide for the narrowest card puts its unit, then its bars, on a line of their own. */
-                .value {
-                    font-size: 14px;
+                .compact .total .value {
+                    font-size: 18px;
                     line-height: 18px;
-                    white-space: normal;
-                    text-align: center;
                 }
-                .rate .value {
+                .compact .rate .value {
                     font-size: 12px;
-                    line-height: 16px;
-                    font-weight: 400;
+                    line-height: 14px;
+                }
+                .upright .total .value {
+                    font-size: 18px;
+                    line-height: 24px;
+                }
+                .upright .rate .value {
+                    font-size: 12px;
+                    line-height: 18px;
+                }
+
+                /*
+                 * The bars stand on the text's baseline and reach the top of its digits, whatever the font: an inline
+                 * flex box sits on the baseline, and a cap is the height of a capital or a digit.
+                 */
+                .intensity {
+                    display: inline-flex;
+                    align-items: flex-end;
+                    vertical-align: baseline;
+                    gap: 2px;
+                    height: 1cap;
+                    margin-inline-start: 6px;
+                }
+                /* Closer to the rate, or the narrowest card cuts them off in heavy rain. */
+                .upright .intensity {
+                    gap: 1px;
+                    margin-inline-start: 3px;
+                }
+                .intensity i {
+                    display: block;
+                    width: 3px;
+                    border-radius: 1px;
+                    background: var(--divider-color, rgba(127, 127, 127, 0.3));
+                }
+                .intensity i:nth-child(1) {
+                    height: 40%;
+                }
+                .intensity i:nth-child(2) {
+                    height: 70%;
+                }
+                .intensity i:nth-child(3) {
+                    height: 100%;
+                }
+                .intensity i.on {
+                    background: var(--rain);
+                }
+
+                /* The totals in equal columns, each its name over its amount, with a thin line between them. */
+                .totals {
+                    flex: none;
+                    display: flex;
+                    border: 1px solid color-mix(in srgb, var(--tint) 22%, transparent);
+                    border-radius: 7px;
+                    background: color-mix(in srgb, var(--tint) 6%, transparent);
+                }
+                .past {
+                    flex: 1;
+                    min-width: 0;
+                    padding: 5px 8px;
+                    font-size: 11px;
+                    line-height: 15px;
                     color: var(--secondary-text-color);
                 }
-                .extras,
-                .chart {
-                    margin: 0 4px 10px;
-                    padding-left: 6px;
-                    padding-right: 6px;
+                .compact .past {
+                    padding: 5px;
                 }
-                .extras.stacked .extra {
+                .past + .past {
+                    border-inline-start: 1px solid color-mix(in srgb, var(--tint) 12%, transparent);
+                }
+                .past b {
+                    font-size: 14px;
+                    line-height: 19px;
+                    font-weight: 500;
+                    color: var(--primary-text-color);
+                }
+                /* One to a row, the name left and the amount right. */
+                .upright .totals {
+                    flex-direction: column;
+                }
+                .upright .past {
+                    flex: none;
+                    display: flex;
+                    justify-content: space-between;
+                    align-items: center;
                     gap: 4px;
+                    padding: 1px 6px;
                 }
-                .extra .amount {
-                    font-size: 12px;
+                .upright .past + .past {
+                    border-inline-start: 0;
+                    border-top: 1px solid color-mix(in srgb, var(--tint) 12%, transparent);
                 }
-            }
-
-            /*
-             * Low, such as one row of a sections view: the drop beside the figures whatever the width, and the
-             * figures without labels, the rate under the total.
-             */
-            .gauge.short {
-                flex-direction: row;
-                align-items: stretch;
-                gap: 8px;
-                padding: 6px 10px 6px 8px;
-            }
-            .gauge.short .drop {
-                flex: 0 1 auto;
-                width: var(--drop-width, 34px);
-                min-width: 16px;
-                min-height: 0;
-            }
-            .gauge.short .figures {
-                align-items: stretch;
-                gap: 0;
-            }
-            .gauge.no-drop .drop {
-                display: none;
-            }
-            .gauge.short .figure {
-                align-items: flex-start;
-            }
-            .gauge.short .label,
-            .gauge.short .intensity {
-                display: none;
-            }
-            .gauge.short .value {
-                font-size: 15px;
-                line-height: 19px;
-            }
-            .gauge.short .rate .value {
-                font-size: 12px;
-                line-height: 16px;
-                font-weight: 400;
-                color: var(--secondary-text-color);
-            }
-
-            /* Both low and narrow, the smallest a sections view allows: a little smaller still. */
-            @container gauge (max-width: 179px) {
-                .gauge.short {
-                    gap: 6px;
-                    padding: 6px 8px 6px 6px;
-                }
-                .gauge.short .value {
+                .upright .past b {
+                    flex: none;
                     font-size: 13px;
                 }
-                .gauge.short .rate .value {
-                    font-size: 11px;
-                }
-            }
 
-            @media (prefers-reduced-motion: reduce) {
-                .level {
-                    transition: none;
+                /* Two charts of half a row are 24 px high in the normal layout, the least a scale's value fits in. */
+                .chart {
+                    min-height: 24px;
                 }
-                .wave,
-                .falling {
-                    animation: none;
+
+                /* The lit area of a part that opens a sensor is drawn behind it, reaching a little past its texts. */
+                .opens {
+                    position: relative;
+                    isolation: isolate;
+                    cursor: pointer;
+                    border-radius: 8px;
                 }
-            }
-        `;
+                .opens:focus {
+                    outline: none;
+                }
+                .opens:focus-visible {
+                    outline: 2px solid var(--primary-color);
+                    outline-offset: 1px;
+                }
+                .opens:not(.drop, .totals)::before {
+                    content: "";
+                    position: absolute;
+                    z-index: -1;
+                    inset: 0 -6px;
+                    border-radius: 8px;
+                }
+                @media (hover: hover) {
+                    .opens:hover::before,
+                    .gauge:has(> .drop:hover) .total.opens::before,
+                    .totals.opens:hover {
+                        background: color-mix(in srgb, var(--tint) 12%, transparent);
+                    }
+                }
+
+                .missing {
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    height: 100%;
+                    box-sizing: border-box;
+                    padding: 0 16px;
+                    font-size: 13px;
+                    line-height: 18px;
+                    text-align: center;
+                    color: var(--secondary-text-color);
+                }
+
+                @media (prefers-reduced-motion: reduce) {
+                    .level {
+                        transition: none;
+                    }
+                    .wave,
+                    .falling {
+                        animation: none;
+                    }
+                }
+            `
+    ];
   }
 };
 __decorateClass([
@@ -2573,6 +2668,13 @@ __decorateClass([
 CompactRainGaugeCard = __decorateClass([
   t3("compact-rain-gauge-card")
 ], CompactRainGaugeCard);
+function bareAmount(amount, unit, language) {
+  if (amount === null) {
+    return NO_VALUE;
+  }
+  const digits = amount >= 100 ? 0 : isInches(unit) ? 2 : 1;
+  return new Intl.NumberFormat(language, { maximumFractionDigits: digits }).format(amount);
+}
 function amountText(amount, unit, language) {
   if (amount === null) {
     return NO_VALUE;
@@ -2583,5 +2685,5 @@ function amountText(amount, unit, language) {
 export {
   CompactRainGaugeCard,
   amountText,
-  fitCard
+  bareAmount
 };
