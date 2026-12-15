@@ -200,6 +200,11 @@ describe("the size of the card", () => {
         expect(await rows({ show_header: true })).toBe(3);
     });
 
+    it("shows a title given as a bare number", async () => {
+        const element = await card(hass(), { show_header: true, title: 2026 } as never);
+        expect(root(element).querySelector(".look-title")?.textContent).toBe("2026");
+    });
+
     it("ends where its parts do with a chart in pixels, but on whole rows in a sections view", async () => {
         const element = await card(hass(), { show_daily_chart: true, daily_chart_height: 90 });
         const style = () => root(element).querySelector("ha-card")?.getAttribute("style");
