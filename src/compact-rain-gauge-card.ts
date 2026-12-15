@@ -239,7 +239,8 @@ export class CompactRainGaugeCard extends LitElement {
 
     /** The header's title, the card's own when the option is left out. A blank title is no title. */
     private headerTitle(): string {
-        return this.config?.title ? this.config.title.trim() : this.text("common.total");
+        // In YAML a title may be a bare number.
+        return this.config?.title ? String(this.config.title).trim() : this.text("common.total");
     }
 
     private parts(): Parts {

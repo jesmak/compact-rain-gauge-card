@@ -2007,7 +2007,7 @@ var CompactRainGaugeCard = class extends i4 {
   }
   /** The header's title, the card's own when the option is left out. A blank title is no title. */
   headerTitle() {
-    return this.config?.title ? this.config.title.trim() : this.text("common.total");
+    return this.config?.title ? String(this.config.title).trim() : this.text("common.total");
   }
   parts() {
     const config = this.config;
