@@ -860,9 +860,9 @@ export class CompactRainGaugeCard extends LitElement {
                     font-size: 13px;
                 }
 
-                /* Two charts of half a row are 24 px high in the normal layout, the least a scale's value fits in. */
+                /* Two charts of half a row are 22 px high in the compact layout, and a scale's value still fits in 20. */
                 .chart {
-                    min-height: 24px;
+                    min-height: 20px;
                 }
 
                 /* The lit area of a part that opens a sensor is drawn behind it, reaching a little past its texts. */
