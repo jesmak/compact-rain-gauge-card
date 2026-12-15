@@ -1,7 +1,7 @@
 {
     "name": "compact-rain-gauge-card",
-    "version": "2.2.3",
-    "description": "Home Assistant dashboard card that shows the day's rain as a filling drop, sized for any grid column",
+    "version": "3.0.0",
+    "description": "Home Assistant dashboard card that shows the day's rain as a filling drop, in three layouts",
     "keywords": [
         "home-assistant",
         "homeassistant",

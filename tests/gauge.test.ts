@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { NO_VALUE, fillOf, findRainSensor, formatReading, isInches, maxLevelOf, unitOf, valueOf } from "../src/gauge";
 import type { HassEntity, HomeAssistant } from "../src/hass";
-import { checkNumbers } from "../src/types";
+import { checkOptions } from "../src/types";
 import type { CompactRainGaugeCardConfig } from "../src/types";
 
 const CONFIG: CompactRainGaugeCardConfig = { type: "custom:compact-rain-gauge-card", entity: "sensor.rain" };
@@ -35,29 +35,29 @@ describe("reading a sensor", () => {
 });
 
 describe("the full drop", () => {
-    it("is 40 mm, or as much in inches, unless the card says", () => {
-        expect(maxLevelOf(CONFIG, "mm")).toBe(40);
-        expect(maxLevelOf(CONFIG, "in")).toBeCloseTo(1.575, 3);
+    it("is 20 mm or 0.8 in, unless the card says", () => {
+        expect(maxLevelOf(CONFIG, "mm")).toBe(20);
+        expect(maxLevelOf(CONFIG, "in")).toBe(0.8);
         expect(maxLevelOf({ ...CONFIG, max_level: 10 }, "mm")).toBe(10);
     });
 
     it("refuses a size that isn't a number above zero, rather than quietly using the default", () => {
-        expect(() => checkNumbers(CONFIG)).not.toThrow();
-        expect(() => checkNumbers({ ...CONFIG, max_level: 2.5 })).not.toThrow();
+        expect(() => checkOptions(CONFIG)).not.toThrow();
+        expect(() => checkOptions({ ...CONFIG, max_level: 2.5 })).not.toThrow();
         for (const level of ["auto", "40", 0, -5, Number.NaN]) {
-            expect(() => checkNumbers({ ...CONFIG, max_level: level as never })).toThrow("full drop threshold");
+            expect(() => checkOptions({ ...CONFIG, max_level: level as never })).toThrow("full drop threshold");
         }
     });
 
     it("lets the editor pass zero on the way to a fraction, but nothing that isn't a number", () => {
-        expect(() => checkNumbers({ ...CONFIG, max_level: 0 }, true)).not.toThrow();
-        expect(() => checkNumbers({ ...CONFIG, max_level: "auto" as never }, true)).toThrow("full drop threshold");
+        expect(() => checkOptions({ ...CONFIG, max_level: 0 }, true)).not.toThrow();
+        expect(() => checkOptions({ ...CONFIG, max_level: "auto" as never }, true)).toThrow("full drop threshold");
     });
 
     it("refuses chart lengths that aren't numbers, and leaves their range to the card", () => {
-        expect(() => checkNumbers({ ...CONFIG, daily_chart_days: 200, rate_chart_hours: 0 })).not.toThrow();
-        expect(() => checkNumbers({ ...CONFIG, daily_chart_days: "week" as never })).toThrow("Days in the bars");
-        expect(() => checkNumbers({ ...CONFIG, rate_chart_hours: "12" as never })).toThrow("Hours in the rate chart");
+        expect(() => checkOptions({ ...CONFIG, daily_chart_days: 200, rate_chart_hours: 0 })).not.toThrow();
+        expect(() => checkOptions({ ...CONFIG, daily_chart_days: "week" as never })).toThrow("Days in the bars");
+        expect(() => checkOptions({ ...CONFIG, rate_chart_hours: "12" as never })).toThrow("Hours in the rate chart");
     });
 
     it("fills in proportion, stops at full, and stays empty without a reading", () => {

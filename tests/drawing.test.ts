@@ -49,7 +49,7 @@ describe("the intensity", () => {
 });
 
 describe("pointing at a chart", () => {
-    const items = [0, 10, 20].map((time) => ({ time, value: 1, label: "" }));
+    const items = [0, 10, 20].map((time) => ({ time, value: 1, label: () => "" }));
 
     it("picks the bar in that slot", () => {
         expect(indexAt("bars", items, 0.1, 0, 0)).toBe(0);
@@ -72,19 +72,26 @@ describe("the marker lines", () => {
     it.each([
         [2, [1, 2]],
         [3.3, [2]],
-        [7, [5]],
-        [12, [10]],
+        [7, [2, 5]],
+        [12, [5, 10]],
         [30, [20]],
         [8.4375, [5]],
         [150, [100]],
         [1, [0.5, 1]],
         [0.1, [0.05, 0.1]],
         [0.05, [0.02, 0.05]],
-        [24, [20]],
-        [1.2, [1]],
+        [24, [10, 20]],
+        [1.2, [0.5, 1]],
         [0.005, []],
     ])("reach up the chart from the largest round value, apart enough for their values, at a top of %s", (top, marks) => {
         expect(marksUnder(top, roundValues(top))).toEqual(marks);
+    });
+});
+
+describe("a low chart", () => {
+    it("has fewer marker lines", () => {
+        expect(marksUnder(12, roundValues(12), 24)).toEqual([10]);
+        expect(marksUnder(12, roundValues(12), 120)).toEqual([2, 5, 10]);
     });
 });
 
@@ -92,37 +99,53 @@ describe("the chart's axis", () => {
     it.each([
         ["fi", "bars", [0.2, 0.6], 1, ["0,5", "1"]],
         ["en", "line", [0.2], 1, ["0.5", "1"]],
-    ] as const)(
-        "labels each line in the chart's language (%s, %s), at the line's height, with an unseen sizer for each label",
-        async (language, kind, values, floor, texts) => {
-            const element = document.createElement("compact-rain-gauge-chart") as CompactRainGaugeChart;
-            element.kind = kind;
-            element.floor = floor;
-            element.language = language;
-            element.start = 0;
-            element.end = values.length;
-            element.items = values.map((value, index) => ({ time: index, value, label: "" }));
-            document.body.append(element);
-            await element.updateComplete;
-            const root = element.shadowRoot as ShadowRoot;
-            const labels = [...root.querySelectorAll<HTMLElement>(".value")];
-            const lines = [...root.querySelectorAll(".mark")];
-            expect(labels.map((label) => label.textContent)).toEqual(texts);
-            expect(labels.map((label) => parseFloat(label.style.top))).toEqual(
-                lines.map((line) => (Number(line.getAttribute("y1")) / 32) * 100),
-            );
-            expect([...root.querySelectorAll(".sizer")].map((sizer) => sizer.textContent)).toEqual(texts);
-            element.remove();
-        },
-    );
+    ] as const)("labels each line in the chart's language (%s, %s), at the line's height", async (language, kind, values, floor, texts) => {
+        const element = document.createElement("compact-rain-gauge-chart") as CompactRainGaugeChart;
+        element.kind = kind;
+        element.floor = floor;
+        element.language = language;
+        element.start = 0;
+        element.end = values.length;
+        element.items = values.map((value, index) => ({ time: index, value, label: () => "" }));
+        document.body.append(element);
+        await element.updateComplete;
+        const root = element.shadowRoot as ShadowRoot;
+        const labels = [...root.querySelectorAll<HTMLElement>(".value")];
+        const lines = [...root.querySelectorAll(".mark")];
+        expect(labels.map((label) => label.textContent)).toEqual(texts);
+        expect(labels.map((label) => label.getAttribute("style"))).toEqual(lines.map((line) => line.getAttribute("style")));
+        // The middle of a 0 to 1 scale, under the room kept above the highest value
+        expect(parseFloat(lines[0].getAttribute("style")?.replace("--at: ", "") ?? "")).toBeCloseTo(100 - (15 / 32) * 100);
+        element.remove();
+    });
 
-    it("is left out when no line fits, and the plot takes the whole width", async () => {
+    it("draws a week of a sensor that reports every few seconds, making only the label pointed at", async () => {
+        const element = document.createElement("compact-rain-gauge-chart") as CompactRainGaugeChart;
+        let labels = 0;
+        element.kind = "line";
+        element.start = 0;
+        element.end = 200_000;
+        element.items = Array.from({ length: 200_000 }, (_, time) => ({
+            time,
+            value: time === 100_000 ? 7 : 1,
+            label: () => `label ${++labels}`,
+        }));
+        document.body.append(element);
+        await element.updateComplete;
+        expect([...element.shadowRoot!.querySelectorAll(".value")].map((value) => value.textContent)).toEqual(["2", "5"]);
+        expect(labels).toBe(0);
+        element.shadowRoot!.querySelector(".frame")!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft" }));
+        await element.updateComplete;
+        expect(element.shadowRoot!.querySelector(".look-tip")?.textContent).toBe("label 1");
+        element.remove();
+    });
+
+    it("has no lines when none fits", async () => {
         const element = document.createElement("compact-rain-gauge-chart") as CompactRainGaugeChart;
         element.floor = 0.005;
         element.items = [];
         document.body.append(element);
         await element.updateComplete;
-        expect(element.shadowRoot?.querySelector(".axis")).toBeNull();
         expect(element.shadowRoot?.querySelectorAll(".mark")).toHaveLength(0);
         element.remove();
     });
