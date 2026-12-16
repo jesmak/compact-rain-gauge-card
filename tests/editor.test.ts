@@ -66,8 +66,9 @@ describe("the editor", () => {
             "hold_action",
             "double_tap_action",
         ]);
-        expect(found.computeLabel({ name: "entity" })).toBe("Sademäärän sensori");
+        expect(found.computeLabel({ name: "entity" })).toBe("Sademäärän anturi");
         expect(found.computeHelper({ name: "max_level" })).toContain("20 mm");
+        expect(found.computeHelper({ name: "title" })).toContain("näytetään Sademäärä.");
         expect(found.computeHelper({ name: "fill_drop_colour" })).toBeUndefined();
     });
 

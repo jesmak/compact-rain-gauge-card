@@ -6,7 +6,7 @@ import { LitElement, css, html, nothing, svg } from "lit";
 import type { CSSResultGroup, TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 
-import { lookPlot, lookTip } from "./look";
+import { lookMessage, lookPlot, lookTip, nothingToShow } from "./look";
 
 export interface ChartItem {
     time: number;
@@ -24,6 +24,11 @@ const PLOT_HEIGHT = 44;
 /** The least room in pixels between two marker lines, and between the lowest and the baseline, so their values fit. */
 const MARK_GAP = 16;
 const BASELINE_GAP = 9;
+/** The plot's least height for a message with its icon above the text, alone in it or with the heading in its corner. */
+const MESSAGE_PX = 52;
+const MESSAGE_HEADED_PX = 80;
+/** In a plot lower than this the heading would be over the message, and is left out. */
+const HEADING_PX = 40;
 
 @customElement("compact-rain-gauge-chart")
 export class CompactRainGaugeChart extends LitElement {
@@ -37,6 +42,8 @@ export class CompactRainGaugeChart extends LitElement {
     @property() public heading = "";
     /** Puts the heading under the plot, for a plot too narrow to have it inside. */
     @property({ type: Boolean }) public caption = false;
+    /** What the chart says in place of its items when there are none to draw. */
+    @property() public empty = "";
     /** The language the marker lines' values are written in. */
     @property() public language = "en";
     @state() private active?: number;
@@ -79,7 +86,8 @@ export class CompactRainGaugeChart extends LitElement {
         const active = this.active === undefined ? undefined : this.items[this.active];
         const label = active?.label();
         const x = active === undefined ? 0 : this.xOf(this.active ?? 0);
-        const marks = marksUnder(top, roundValues(top), this.plotHeight);
+        const marks = this.empty ? [] : marksUnder(top, roundValues(top), this.plotHeight);
+        const headed = !this.caption && !(this.empty && this.plotHeight < HEADING_PX);
         const number = new Intl.NumberFormat(this.language);
         const at = (value: number) => `--at: ${100 - (heightOf(value, top) / HEIGHT) * 100}%`;
         return html`
@@ -87,7 +95,7 @@ export class CompactRainGaugeChart extends LitElement {
                 class="frame ${this.kind}"
                 tabindex="0"
                 role="img"
-                aria-label=${[this.heading, label].filter(Boolean).join(", ")}
+                aria-label=${[this.heading, this.empty, label].filter(Boolean).join(", ")}
                 @pointerdown=${this.point}
                 @pointermove=${this.point}
                 @pointerleave=${(event: PointerEvent) => {
@@ -112,7 +120,8 @@ export class CompactRainGaugeChart extends LitElement {
                     </div>
                     ${marks.map((mark) => html`<i class="mark" style=${at(mark)}></i>`)}
                     ${marks.map((mark) => html`<span class="look-plate value" style=${at(mark)}>${number.format(mark)}</span>`)}
-                    ${this.caption ? nothing : html`<span class="look-plate look-legend" title=${this.heading}>${this.heading}</span>`}
+                    ${headed ? html`<span class="look-plate look-legend" title=${this.heading}>${this.heading}</span>` : nothing}
+                    ${this.empty ? nothingToShow("mdi:chart-line", this.empty, { middle: true, beside: this.plotHeight < (this.caption ? MESSAGE_PX : MESSAGE_HEADED_PX) }) : nothing}
                 </div>
                 ${
                     active === undefined
@@ -168,7 +177,7 @@ export class CompactRainGaugeChart extends LitElement {
     /** The item under the pointer: the bar in its slot, or the reading in force at that moment of the line. */
     private point(event: PointerEvent): void {
         const box = this.renderRoot.querySelector(".area")?.getBoundingClientRect();
-        if (!box || box.width <= 0 || this.items.length === 0) {
+        if (!box || box.width <= 0 || this.items.length === 0 || this.empty) {
             return;
         }
         const share = Math.min(Math.max((event.clientX - box.left) / box.width, 0), 0.9999);
@@ -178,7 +187,7 @@ export class CompactRainGaugeChart extends LitElement {
     /** The arrow keys move from item to item, starting from the latest. */
     private step(event: KeyboardEvent): void {
         const by = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
-        if (by === 0 || this.items.length === 0) {
+        if (by === 0 || this.items.length === 0 || this.empty) {
             return;
         }
         event.preventDefault();
@@ -188,6 +197,7 @@ export class CompactRainGaugeChart extends LitElement {
 
     static get styles(): CSSResultGroup {
         return [
+            lookMessage,
             lookPlot,
             lookTip,
             css`

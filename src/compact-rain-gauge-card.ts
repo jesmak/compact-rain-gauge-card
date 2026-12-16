@@ -25,7 +25,7 @@ import type { DayAmount, Point } from "./history";
 import { barsOf, intensityOf, rateFloor } from "./intensity";
 import type { Intensity } from "./intensity";
 import { browserLanguage, translate } from "./localize/localize";
-import { lookHeader } from "./look";
+import { idsInfo, lookHeader, lookMessage, problem } from "./look";
 import { heightOf, rowsOf } from "./size";
 import type { ChartSize, Layout, Parts } from "./size";
 import { checkOptions, layoutOf, option } from "./types";
@@ -277,8 +277,7 @@ export class CompactRainGaugeCard extends LitElement {
         const config = this.config;
         const entity = config.entity ? this.hass.states[config.entity] : undefined;
         if (!entity) {
-            const problem = config.entity ? `${this.text("common.no_entity")} ${config.entity}` : this.text("common.no_sensor");
-            return html`<ha-card style="height: ${heightOf(this.rows())}px"><div class="missing">${problem}</div></ha-card>`;
+            return this.withoutSensor(config.entity);
         }
 
         const language = this.language();
@@ -307,6 +306,23 @@ export class CompactRainGaugeCard extends LitElement {
                 </div>
             </ha-card>
         `;
+    }
+
+    /** The card without its rain sensor, as high as it would be with one: the header, and what is wrong under it. */
+    private withoutSensor(id: string): TemplateResult {
+        const { layout, header } = this.parts();
+        // In the one row that the compact layout's drop takes, the icon doesn't fit above the text.
+        const beside = this.rows() - (header ? 1 : 0) === 1;
+        return html`<ha-card style="height: ${heightOf(this.rows())}px">
+            <div class="content ${layout}">
+                ${header ? html`${this.header()}<i class="gap"></i>` : nothing}
+                ${
+                    id
+                        ? problem("missing", this.text("common.missing"), { ids: [id], beside })
+                        : problem("setup", this.text("common.choose_sensor"), { beside })
+                }
+            </div>
+        </ha-card>`;
     }
 
     private header(): TemplateResult {
@@ -351,13 +367,20 @@ export class CompactRainGaugeCard extends LitElement {
 
         const rateId = config.hourly_rate_entity;
         const rateLabel = this.text("common.rate");
-        const rate = rateId ? formatReading(hass, rateEntity, rateUnit, language, true) : "";
+        const missing = rateId && !rateEntity ? rateId : undefined;
+        const rate = missing ? this.text("common.missing") : rateId ? formatReading(hass, rateEntity, rateUnit, language, true) : "";
         const intensity = intensityOf(valueOf(rateEntity), rateUnit);
         const intensityText = this.text(`intensity.${intensity}`);
         const showIntensity = valueOf(rateEntity) !== null && option(config, "show_intensity");
         const rateName = [`${rateLabel} ${rate}`, showIntensity ? intensityText : ""].filter(Boolean).join(", ");
         const rateFigure = html`${layout === "normal" ? html`<span class="label" title=${rateLabel}>${rateLabel}</span>` : nothing}
-            <span class="value" title=${rate}>${rate}${showIntensity ? this.intensity(intensity, intensityText) : nothing}</span>`;
+        ${
+            missing
+                ? this.missingSensor(rate, missing)
+                : html`<span class="value" title=${rate}
+                      >${rate}${showIntensity ? this.intensity(intensity, intensityText) : nothing}</span
+                  >`
+        }`;
 
         if (layout === "compact") {
             const name = [`${label} ${total}`, rateId ? rateName : ""].filter(Boolean).join(", ");
@@ -379,6 +402,14 @@ export class CompactRainGaugeCard extends LitElement {
                 ${rateId ? this.opener(rateId, "rate", rateName, rateFigure) : nothing}
             </div>
         </div>`;
+    }
+
+    /** In place of a figure whose sensor doesn't exist. Its button is the ID's alone, though the part around it opens a sensor. */
+    private missingSensor(text: string, id: string): TemplateResult {
+        const keep = (event: Event) => event.stopPropagation();
+        return html`<span class="gone"
+            ><span class="gone-text" title=${text}>${text}</span><span @pointerdown=${keep} @keydown=${keep}>${idsInfo([id])}</span></span
+        >`;
     }
 
     /**
@@ -487,6 +518,7 @@ export class CompactRainGaugeCard extends LitElement {
             .language=${language}
             .heading=${this.text(layout === "normal" ? "common.daily_chart" : "common.daily_chart_short", { days: String(count) })}
             .caption=${layout === "upright"}
+            .empty=${days && items.every((item) => item.value === null) ? this.text("common.no_data") : ""}
         ></compact-rain-gauge-chart>`;
     }
 
@@ -533,6 +565,7 @@ export class CompactRainGaugeCard extends LitElement {
             .language=${language}
             .heading=${this.text(layout === "normal" ? "common.rate_chart" : "common.rate_chart_short", { hours: String(hours) })}
             .caption=${layout === "upright"}
+            .empty=${this.rates && !items.length ? this.text("common.no_data") : ""}
         ></compact-rain-gauge-chart>`;
     }
 
@@ -592,6 +625,7 @@ export class CompactRainGaugeCard extends LitElement {
     static get styles(): CSSResultGroup {
         return [
             lookHeader,
+            lookMessage,
             css`
                 :host {
                     display: block;
@@ -776,6 +810,31 @@ export class CompactRainGaugeCard extends LitElement {
                     line-height: 18px;
                 }
 
+                /* As high as the figure it stands in for, with the button's target reaching past it. */
+                .gone {
+                    display: flex;
+                    align-items: center;
+                    gap: 2px;
+                    height: 26px;
+                    font-size: 13px;
+                    color: var(--secondary-text-color);
+                }
+                .gone-text {
+                    min-width: 0;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                }
+                .compact .gone {
+                    height: 14px;
+                    font-size: 12px;
+                }
+                .upright .gone {
+                    height: 18px;
+                    justify-content: center;
+                    font-size: 12px;
+                }
+
                 /*
                  * The bars stand on the text's baseline and reach the top of its digits, whatever the font: an inline
                  * flex box sits on the baseline, and a cap is the height of a capital or a digit.
@@ -893,19 +952,6 @@ export class CompactRainGaugeCard extends LitElement {
                     .totals.opens:hover {
                         background: color-mix(in srgb, var(--tint) 12%, transparent);
                     }
-                }
-
-                .missing {
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    height: 100%;
-                    box-sizing: border-box;
-                    padding: 0 16px;
-                    font-size: 13px;
-                    line-height: 18px;
-                    text-align: center;
-                    color: var(--secondary-text-color);
                 }
 
                 @media (prefers-reduced-motion: reduce) {

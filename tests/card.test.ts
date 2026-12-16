@@ -79,6 +79,11 @@ function texts(element: CompactRainGaugeCard): string[] {
     return [...root(element).querySelectorAll(".value")].map((node) => node.textContent?.trim() ?? "");
 }
 
+/** What the card says in place of the gauge. */
+function words(element: CompactRainGaugeCard): string | undefined {
+    return root(element).querySelector(".look-message-words")?.textContent?.trim();
+}
+
 beforeEach(() => {
     document.body.innerHTML = "";
 });
@@ -123,7 +128,41 @@ describe("the gauge", () => {
 
     it("says so when the sensor isn't there", async () => {
         const element = await card(hass(), { entity: "sensor.gone" });
-        expect(root(element).querySelector(".missing")?.textContent).toContain("sensor.gone");
+        expect(words(element)).toBe("Sensor not found");
+        expect(root(element).querySelector(".look-ids")?.textContent?.trim()).toBe("sensor.gone");
+        expect(root(element).querySelector(".look-beside, .look-header")).toBeNull();
+    });
+
+    it("keeps its header and its height without its sensor, and has the icon beside the text in one row", async () => {
+        const config = { entity: "sensor.gone", layout: "compact", show_header: true } as const;
+        const element = await card(hass(), config);
+        expect(root(element).querySelector(".look-title")?.textContent).toBe("Rainfall");
+        expect(root(element).querySelector(".look-beside")).not.toBeNull();
+        const height = (from: CompactRainGaugeCard) => root(from).querySelector<HTMLElement>("ha-card")?.style.height;
+        expect(height(element)).toBe(height(await card(hass(), { ...config, entity: RAIN })));
+    });
+
+    it.each(["normal", "compact", "upright"] as const)("says that the rate's sensor isn't there in the %s layout", async (layout) => {
+        const element = await card(hass(), { layout, hourly_rate_entity: "sensor.gone" });
+        expect(texts(element)).toEqual(["10 mm"]);
+        expect(root(element).querySelector(".gone-text")?.textContent).toBe("Sensor not found");
+        const actions = vi.fn();
+        element.addEventListener("hass-action", actions);
+        const button = root(element).querySelector(".look-ids-button");
+        button?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, composed: true }));
+        expect(actions).not.toHaveBeenCalled();
+    });
+
+    it("says so in a chart the recorder has nothing for, and not before it has answered", async () => {
+        const charts = { hourly_rate_entity: RATE, show_daily_chart: true, show_rate_chart: true };
+        const element = await card(hass("unavailable", "unavailable"), charts);
+        const said = () => [...root(element).querySelectorAll("compact-rain-gauge-chart")].map((chart) => chart.empty);
+        expect(said()).toEqual(["", ""]);
+        await settled(element);
+        expect(said()).toEqual(["No data", "No data"]);
+        const dry = await card(hass("0"), { show_daily_chart: true });
+        await settled(dry);
+        expect(root(dry).querySelector("compact-rain-gauge-chart")?.empty).toBe("");
     });
 
     it("gives every card a drop clip of its own", async () => {
@@ -144,7 +183,7 @@ describe("the gauge", () => {
         element.hass = state;
         document.body.append(element);
         await settled(element);
-        expect(root(element).querySelector(".missing")?.textContent?.trim()).toBe("No rain sensor yet. Choose one in the card's settings.");
+        expect(words(element)).toBe("Select a sensor in the card's settings");
         expect(calls).not.toHaveBeenCalled();
     });
 

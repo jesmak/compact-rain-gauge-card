@@ -6,8 +6,6 @@
         "invalid_max_level": "O limite da gota cheia precisa ser um número maior que zero",
         "invalid_rate_chart_hours": "As horas no gráfico de intensidade precisam ser um número",
         "invalid_daily_chart_days": "Os dias nas barras precisam ser um número",
-        "no_entity": "Sensor não encontrado:",
-        "no_sensor": "Nenhum sensor de chuva ainda. Escolha um nas configurações do cartão.",
         "total": "Total",
         "rate": "Intensidade",
         "yesterday": "Ontem",
