@@ -154,7 +154,7 @@ export class CompactRainGaugeCardEditor extends LitElement {
                 .data=${data}
                 .schema=${schema(language, data, text)}
                 .computeLabel=${(entry: SchemaEntry) => text(`editor.${entry.name}`)}
-                .computeHelper=${(entry: SchemaEntry) => helperOf(text, entry.name)}
+                .computeHelper=${(entry: SchemaEntry) => helperOf(text, entry.name, text("common.total"))}
                 @value-changed=${this.valueChanged}
             ></ha-form>
         `;

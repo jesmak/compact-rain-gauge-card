@@ -88,7 +88,9 @@ the rain sensor too. The charts open nothing.
 
 The figures are written the way Home Assistant writes the sensors' states, in your locale, rounded to the sensor's
 precision and with its unit. A rate sensor that counts the rain of the current hour in millimetres is shown as mm/h. One
-that already has a rate unit keeps it. While a sensor is unavailable its figure is a dash and the drop stays empty.
+that already has a rate unit keeps it. While a sensor is unavailable its figure is a dash and the drop stays empty. For a
+sensor Home Assistant doesn't have, the card says so, with its entity ID behind an info button. A chart the recorder has
+nothing for says that too.
 
 How hard it rains follows the usual limits, light below 2.5 mm/h, moderate below 7.6 mm/h, heavy below 50 mm/h and
 violent from there on, which shows three bars as heavy rain does. Rain in inches, or per minute or day, is converted
