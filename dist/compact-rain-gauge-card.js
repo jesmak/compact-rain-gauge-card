@@ -1657,7 +1657,7 @@ var fi_default = {
     hold_action: "Pitk\xE4 painallus",
     double_tap_action: "Kaksoisnapautus",
     animate_rain: "Sadeanimaatio",
-    animate_rain_helper: "Pinta liikkuu ja ylh\xE4\xE4lt\xE4 putoaa pisaroita, kun sateen voimakkuuden anturi kertoo ett\xE4 sataa",
+    animate_rain_helper: "Pinta liikkuu ja ylh\xE4\xE4lt\xE4 putoaa pisaroita, kun sateen voimakkuuden anturi kertoo, ett\xE4 sataa",
     show_scale: "Pisaran asteikko",
     show_intensity: "Voimakkuuspalkit",
     show_daily_chart: "P\xE4ivitt\xE4iset sadem\xE4\xE4r\xE4t",
