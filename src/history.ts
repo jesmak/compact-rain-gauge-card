@@ -7,6 +7,7 @@
  * 24 hours for a rolling sum, and the latest report for a sensor that reports once a day. For a counter that only
  * grows (`total`, `total_increasing`) it is the day's increase.
  */
+import { dateFormat } from "./format";
 import type { HassEntity, HomeAssistant } from "./hass";
 
 /** One row of `recorder/statistics_during_period`. Times are milliseconds. */
@@ -41,12 +42,7 @@ export const MAX_RATE_CHART_HOURS = 168;
 
 /** A function that gives the calendar day of a moment in Home Assistant's time zone, as `YYYY-MM-DD`. */
 export function dayFormatter(timeZone?: string): (time: number) => string {
-    const format = new Intl.DateTimeFormat("en-CA", {
-        timeZone,
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-    });
+    const format = dateFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
     return (time) => {
         const parts = format.formatToParts(new Date(time));
         const part = (type: string) => parts.find((entry) => entry.type === type)?.value ?? "";

@@ -370,6 +370,26 @@ describe("what the recorder adds", () => {
         }
     });
 
+    it("asks again after midnight while the sensor stays the same", async () => {
+        vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+        try {
+            const calls: Array<Record<string, unknown>> = [];
+            const yesterday = (element: CompactRainGaugeCard) => root(element).querySelector(".past b")?.textContent;
+            vi.setSystemTime(new Date(2026, 9, 14, 23, 58));
+            const state = hass("12", "0", "en", { days: [12, 3], calls });
+            const element = await card(state, { show_totals: true });
+            await settled(element);
+            expect(yesterday(element)).toBe("3 mm");
+            state.callWS = recorder({ days: [0, 12], calls });
+            vi.advanceTimersByTime(3 * 60_000);
+            await settled(element);
+            expect(yesterday(element)).toBe("12 mm");
+            expect(calls).toHaveLength(2);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it("asks again when it comes back to the page after a while", async () => {
         vi.useFakeTimers({ toFake: ["Date"] });
         try {

@@ -658,6 +658,28 @@ var GestureDetector = class {
   }
 };
 
+// src/format.ts
+var numbers = /* @__PURE__ */ new Map();
+var dates = /* @__PURE__ */ new Map();
+function numberFormat(language, options = {}) {
+  const key = `${language} ${JSON.stringify(options)}`;
+  let format = numbers.get(key);
+  if (!format) {
+    format = new Intl.NumberFormat(language, options);
+    numbers.set(key, format);
+  }
+  return format;
+}
+function dateFormat(language, options) {
+  const key = `${language} ${JSON.stringify(options)}`;
+  let format = dates.get(key);
+  if (!format) {
+    format = new Intl.DateTimeFormat(language, options);
+    dates.set(key, format);
+  }
+  return format;
+}
+
 // src/look.ts
 var lookHeader = /* @__PURE__ */ (() => i`
     .look-header {
@@ -1044,7 +1066,7 @@ var CompactRainGaugeChart = class extends i4 {
     const x2 = active === void 0 ? 0 : this.xOf(this.active ?? 0);
     const marks = this.empty ? [] : marksUnder(top, roundValues(top), this.plotHeight);
     const headed = !this.caption && !(this.empty && this.plotHeight < HEADING_PX);
-    const number = new Intl.NumberFormat(this.language);
+    const number = numberFormat(this.language);
     const at = (value) => `--at: ${100 - heightOf(value, top) / HEIGHT * 100}%`;
     return b2`
             <div
@@ -1432,12 +1454,7 @@ var WEEK_DAYS = 7;
 var LOOKBACK_DAYS = 30;
 var MAX_RATE_CHART_HOURS = 168;
 function dayFormatter(timeZone) {
-  const format = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit"
-  });
+  const format = dateFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
   return (time) => {
     const parts = format.formatToParts(new Date(time));
     const part = (type) => parts.find((entry) => entry.type === type)?.value ?? "";
@@ -1871,7 +1888,7 @@ function schema(viewer, data, text) {
   const sensor = { entity: { domain: "sensor" } };
   const toggle = (name) => ({ name, selector: { boolean: {} } });
   const count = (name, min, max) => ({ name, selector: { number: { min, max, step: 1, mode: "box" } } });
-  const number = new Intl.NumberFormat(viewer);
+  const number = numberFormat(viewer);
   const rows = (name) => ({
     name,
     required: true,
@@ -1953,14 +1970,19 @@ var CompactRainGaugeCardEditor = class extends i4 {
     if (!this.hass) {
       return A;
     }
-    const data = formData(this.config);
     const language = this.hass.locale?.language ?? this.hass.language ?? browserLanguage();
     const text = (key) => translate(language, key);
+    let form = this.form;
+    if (!form || form.config !== this.config || form.language !== language) {
+      const data = formData(this.config);
+      form = { config: this.config, language, data, schema: schema(language, data, text) };
+      this.form = form;
+    }
     return b2`
             <ha-form
                 .hass=${this.hass}
-                .data=${data}
-                .schema=${schema(language, data, text)}
+                .data=${form.data}
+                .schema=${form.schema}
                 .computeLabel=${(entry) => text(`editor.${entry.name}`)}
                 .computeHelper=${(entry) => helperOf(text, entry.name, text("common.total"))}
                 @value-changed=${this.valueChanged}
@@ -2016,7 +2038,7 @@ function formatReading(hass, entity, unit, language, perHour = false) {
     return NO_VALUE;
   }
   const hasUnit = typeof entity.attributes.unit_of_measurement === "string";
-  const text = hasUnit && hass.formatEntityState ? hass.formatEntityState(entity) : `${new Intl.NumberFormat(language, { maximumFractionDigits: 2 }).format(value)} ${unit}`;
+  const text = hasUnit && hass.formatEntityState ? hass.formatEntityState(entity) : `${numberFormat(language, { maximumFractionDigits: 2 }).format(value)} ${unit}`;
   return perHour && !unit.includes("/") ? `${text}/h` : text;
 }
 function findRainSensor(hass) {
@@ -2119,7 +2141,11 @@ var CompactRainGaugeCard = class extends i4 {
    */
   connectedCallback() {
     super.connectedCallback();
-    this.timer = setInterval(() => void this.refresh(), REFRESH_INTERVAL);
+    this.timer = setInterval(() => {
+      if (this.isStale()) {
+        void this.refresh();
+      }
+    }, DAY_RECHECK);
     this.requestUpdate();
   }
   disconnectedCallback() {
@@ -2441,7 +2467,7 @@ var CompactRainGaugeCard = class extends i4 {
     }
     const layout = layoutOf(config);
     const count = this.chartDays();
-    const date = new Intl.DateTimeFormat(language, {
+    const date = dateFormat(language, {
       weekday: "short",
       day: "numeric",
       month: "numeric",
@@ -2481,7 +2507,7 @@ var CompactRainGaugeCard = class extends i4 {
       points.push({ time: changed, value: live });
     }
     const perHour = unit.includes("/") ? unit : `${unit}/h`;
-    const time = new Intl.DateTimeFormat(language, {
+    const time = dateFormat(language, {
       hour: "numeric",
       minute: "2-digit",
       ...hours > 24 ? { weekday: "short" } : {},
@@ -2920,14 +2946,14 @@ function bareAmount(amount, unit, language) {
     return NO_VALUE;
   }
   const digits = amount >= 100 ? 0 : isInches(unit) ? 2 : 1;
-  return new Intl.NumberFormat(language, { maximumFractionDigits: digits }).format(amount);
+  return numberFormat(language, { maximumFractionDigits: digits }).format(amount);
 }
 function amountText(amount, unit, language) {
   if (amount === null) {
     return NO_VALUE;
   }
   const digits = isInches(unit) ? 2 : 1;
-  return `${new Intl.NumberFormat(language, { maximumFractionDigits: digits }).format(amount)} ${unit}`;
+  return `${numberFormat(language, { maximumFractionDigits: digits }).format(amount)} ${unit}`;
 }
 export {
   CompactRainGaugeCard,

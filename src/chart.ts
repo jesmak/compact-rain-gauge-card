@@ -6,6 +6,7 @@ import { LitElement, css, html, nothing, svg } from "lit";
 import type { CSSResultGroup, TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 
+import { numberFormat } from "./format";
 import { lookMessage, lookPlot, lookTip, nothingToShow } from "./look";
 
 export interface ChartItem {
@@ -88,7 +89,7 @@ export class CompactRainGaugeChart extends LitElement {
         const x = active === undefined ? 0 : this.xOf(this.active ?? 0);
         const marks = this.empty ? [] : marksUnder(top, roundValues(top), this.plotHeight);
         const headed = !this.caption && !(this.empty && this.plotHeight < HEADING_PX);
-        const number = new Intl.NumberFormat(this.language);
+        const number = numberFormat(this.language);
         const at = (value: number) => `--at: ${100 - (heightOf(value, top) / HEIGHT) * 100}%`;
         return html`
             <div

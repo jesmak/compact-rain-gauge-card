@@ -1,5 +1,6 @@
 /** Reading the rain sensors: their value and unit, how full the drop is, and how the figures are written. */
 import { DEFAULT_MAX_LEVEL_IN, DEFAULT_MAX_LEVEL_MM } from "./const";
+import { numberFormat } from "./format";
 import type { HassEntity, HomeAssistant } from "./hass";
 import type { CompactRainGaugeCardConfig } from "./types";
 
@@ -61,7 +62,7 @@ export function formatReading(
     const text =
         hasUnit && hass.formatEntityState
             ? hass.formatEntityState(entity)
-            : `${new Intl.NumberFormat(language, { maximumFractionDigits: 2 }).format(value)} ${unit}`;
+            : `${numberFormat(language, { maximumFractionDigits: 2 }).format(value)} ${unit}`;
     return perHour && !unit.includes("/") ? `${text}/h` : text;
 }
 

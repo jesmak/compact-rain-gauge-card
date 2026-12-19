@@ -18,6 +18,7 @@ import type { ChartItem } from "./chart";
 import { CARD_VERSION } from "./const";
 import { DROP_HEIGHT, DROP_WIDTH, drop, scaleMarks } from "./drop";
 import "./editor";
+import { dateFormat, numberFormat } from "./format";
 import { NO_VALUE, fillOf, findRainSensor, formatReading, isInches, maxLevelOf, unitOf, valueOf } from "./gauge";
 import type { HassEntity, HomeAssistant } from "./hass";
 import { HOUR, LOOKBACK_DAYS, MAX_RATE_CHART_HOURS, WEEK_DAYS, dayFormatter, fetchDays, fetchRate, isCounter, sumOf } from "./history";
@@ -125,7 +126,12 @@ export class CompactRainGaugeCard extends LitElement {
      */
     public connectedCallback(): void {
         super.connectedCallback();
-        this.timer = setInterval(() => void this.refresh(), REFRESH_INTERVAL);
+        // Asked once a minute, so a new day is read when it starts, also when the sensor stays the same.
+        this.timer = setInterval(() => {
+            if (this.isStale()) {
+                void this.refresh();
+            }
+        }, DAY_RECHECK);
         this.requestUpdate();
     }
 
@@ -498,7 +504,7 @@ export class CompactRainGaugeCard extends LitElement {
         }
         const layout = layoutOf(config);
         const count = this.chartDays();
-        const date = new Intl.DateTimeFormat(language, {
+        const date = dateFormat(language, {
             weekday: "short",
             day: "numeric",
             month: "numeric",
@@ -540,7 +546,7 @@ export class CompactRainGaugeCard extends LitElement {
             points.push({ time: changed, value: live });
         }
         const perHour = unit.includes("/") ? unit : `${unit}/h`;
-        const time = new Intl.DateTimeFormat(language, {
+        const time = dateFormat(language, {
             hour: "numeric",
             minute: "2-digit",
             ...(hours > 24 ? { weekday: "short" } : {}),
@@ -974,7 +980,7 @@ export function bareAmount(amount: number | null, unit: string, language: string
         return NO_VALUE;
     }
     const digits = amount >= 100 ? 0 : isInches(unit) ? 2 : 1;
-    return new Intl.NumberFormat(language, { maximumFractionDigits: digits }).format(amount);
+    return numberFormat(language, { maximumFractionDigits: digits }).format(amount);
 }
 
 /** An amount in the locale, with its unit, or a dash when it isn't known. Inches get a decimal more than millimetres. */
@@ -983,7 +989,7 @@ export function amountText(amount: number | null, unit: string, language: string
         return NO_VALUE;
     }
     const digits = isInches(unit) ? 2 : 1;
-    return `${new Intl.NumberFormat(language, { maximumFractionDigits: digits }).format(amount)} ${unit}`;
+    return `${numberFormat(language, { maximumFractionDigits: digits }).format(amount)} ${unit}`;
 }
 
 declare global {

@@ -41,6 +41,22 @@ beforeEach(() => {
 });
 
 describe("the editor", () => {
+    it("builds its form again for a new configuration or language, and not for a state change", async () => {
+        const element = await editor();
+        const first = form(element).schema;
+        const layouts = () => JSON.stringify(form(element).schema.find((entry) => entry.name === "layout"));
+        const finnish = layouts();
+        element.hass = { ...hass, states: { "sensor.rain": { entity_id: "sensor.rain", state: "1", last_changed: "", attributes: {} } } };
+        await element.updateComplete;
+        expect(form(element).schema).toBe(first);
+        element.setConfig({ type: "custom:compact-rain-gauge-card", entity: "sensor.rain", show_header: true } as never);
+        await element.updateComplete;
+        expect(names(form(element).schema)).toContain("title");
+        element.hass = { ...hass, locale: { language: "en" } };
+        await element.updateComplete;
+        expect(layouts()).not.toBe(finnish);
+    });
+
     it("offers every option in the order the card is read, in the viewer's language", async () => {
         const found = form(
             await editor({ show_header: true, hourly_rate_entity: "sensor.rate", show_daily_chart: true, show_rate_chart: true }),
