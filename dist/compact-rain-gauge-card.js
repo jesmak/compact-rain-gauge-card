@@ -1743,7 +1743,7 @@ var pt_br_default = {
     hold_action: "Segurar",
     double_tap_action: "Toque duplo",
     animate_rain: "Anima\xE7\xE3o de chuva",
-    animate_rain_helper: "A superf\xEDcie se mexe e gotas caem enquanto o sensor de intensidade indicar chuva.",
+    animate_rain_helper: "A superf\xEDcie se mexe e gotas caem enquanto o sensor de intensidade indicar chuva",
     show_scale: "Marca\xE7\xF5es da escala",
     show_intensity: "Barras de intensidade",
     show_daily_chart: "Barras de chuva por dia",
