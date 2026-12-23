@@ -538,6 +538,30 @@ describe("what the recorder adds", () => {
         expect(line.items[0].time).toBe(line.start);
         expect(rate.heading).toBe("Rain rate, last 12 h");
     });
+
+    it("keeps a shower that came between two reads of the history, also when the recorder hasn't written it by the next one", async () => {
+        vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 8, 22, 12, 0) });
+        const calls: Array<Record<string, unknown>> = [];
+        const state = hass("10", "0", "en", { rates: [[2, 0]], calls });
+        const element = await card(state, { hourly_rate_entity: RATE, show_rate_chart: true });
+        await settled(element);
+        const start = Date.now();
+        const change = async (minutes: number, rate: string) => {
+            vi.setSystemTime(start + minutes * 60_000);
+            const entity = { ...element.hass!.states[RATE]!, state: rate, last_changed: new Date().toISOString() };
+            element.hass = { ...element.hass!, states: { ...element.hass!.states, [RATE]: entity } };
+            await settled(element);
+            const chart = root(element).querySelector(".rate-chart") as unknown as { items: Array<{ value: number }> };
+            return chart.items.map((item) => item.value);
+        };
+        expect(await change(3, "6.5")).toEqual([0, 6.5]);
+        expect(await change(5, "0")).toEqual([0, 6.5, 0]);
+        expect(await change(14.95, "3.2")).toEqual([0, 6.5, 0, 3.2]);
+        expect(calls).toHaveLength(1);
+        expect((await change(15, "0")).slice(-2)).toEqual([3.2, 0]);
+        expect(calls).toHaveLength(2);
+        vi.useRealTimers();
+    });
 });
 
 describe("the drop", () => {

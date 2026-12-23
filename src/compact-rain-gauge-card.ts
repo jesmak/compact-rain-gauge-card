@@ -21,7 +21,18 @@ import "./editor";
 import { dateFormat, numberFormat } from "./format";
 import { NO_VALUE, fillOf, findRainSensor, formatReading, isInches, maxLevelOf, unitOf, valueOf } from "./gauge";
 import type { HassEntity, HomeAssistant } from "./hass";
-import { HOUR, LOOKBACK_DAYS, MAX_RATE_CHART_HOURS, WEEK_DAYS, dayFormatter, fetchDays, fetchRate, isCounter, sumOf } from "./history";
+import {
+    HOUR,
+    LOOKBACK_DAYS,
+    MAX_RATE_CHART_HOURS,
+    WEEK_DAYS,
+    dayFormatter,
+    fetchDays,
+    fetchRate,
+    isCounter,
+    sumOf,
+    withNewer,
+} from "./history";
 import type { DayAmount, Point } from "./history";
 import { barsOf, intensityOf, rateFloor } from "./intensity";
 import type { Intensity } from "./intensity";
@@ -155,6 +166,15 @@ export class CompactRainGaugeCard extends LitElement {
         );
     }
 
+    /** Adds the rate's new readings as they come, so a shower between two reads of the history isn't left out of the chart. */
+    protected willUpdate(): void {
+        const entity = this.hass?.states[this.config?.hourly_rate_entity ?? ""];
+        const value = valueOf(entity);
+        if (this.rates && entity && value !== null) {
+            this.rates = withNewer(this.rates, [{ time: Date.parse(entity.last_changed), value }]);
+        }
+    }
+
     protected updated(): void {
         if (this.isStale()) {
             void this.refresh();
@@ -205,7 +225,7 @@ export class CompactRainGaugeCard extends LitElement {
             ]);
             if (config === this.config) {
                 this.days = days;
-                this.rates = rates;
+                this.rates = rates && withNewer(rates, this.rates ?? []);
             }
         } finally {
             this.fetching = false;
@@ -300,7 +320,7 @@ export class CompactRainGaugeCard extends LitElement {
             this.gauge(entity, unit, rateEntity, rateUnit, language),
             this.totals(days, unit, language),
             this.dailyChart(days, unit, language),
-            this.rateChart(rateEntity, rateUnit, language),
+            this.rateChart(rateUnit, language),
         ].filter((part) => part !== nothing);
 
         return html`
@@ -528,7 +548,7 @@ export class CompactRainGaugeCard extends LitElement {
         ></compact-rain-gauge-chart>`;
     }
 
-    private rateChart(rateEntity: HassEntity | undefined, unit: string, language: string): TemplateResult | typeof nothing {
+    private rateChart(unit: string, language: string): TemplateResult | typeof nothing {
         const config = this.config;
         const size = this.chartSize("rate");
         if (!config || !size) {
@@ -538,13 +558,7 @@ export class CompactRainGaugeCard extends LitElement {
         const hours = this.rateHours();
         const end = Date.now();
         const start = end - hours * HOUR;
-        // What the sensor has said since the last fetch comes from its own state.
-        const points = [...(this.rates ?? [])];
-        const live = valueOf(rateEntity);
-        const changed = Date.parse(rateEntity?.last_changed ?? "");
-        if (this.rates && live !== null && Number.isFinite(changed) && changed > (points[points.length - 1]?.time ?? 0)) {
-            points.push({ time: changed, value: live });
-        }
+        const points = this.rates ?? [];
         const perHour = unit.includes("/") ? unit : `${unit}/h`;
         const time = dateFormat(language, {
             hour: "numeric",

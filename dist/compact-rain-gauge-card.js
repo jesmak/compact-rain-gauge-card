@@ -1,4 +1,4 @@
-/*! compact-rain-gauge-card 3.0.0 | MIT License */
+/*! compact-rain-gauge-card 3.0.1 | MIT License */
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __decorateClass = (decorators, target, key, kind) => {
@@ -1349,7 +1349,7 @@ function indexAt(kind, items, share, start, end) {
 }
 
 // src/const.ts
-var CARD_VERSION = "3.0.0";
+var CARD_VERSION = "3.0.1";
 var DEFAULT_MAX_LEVEL_MM = 20;
 var DEFAULT_MAX_LEVEL_IN = 0.8;
 var MM_PER_INCH = 25.4;
@@ -1538,6 +1538,10 @@ async function fetchDays(hass, entity, count, now) {
     return daysFromChange(await statistics(hass, entity.entity_id, start, now, "day", ["change"]), days, timeZone);
   }
   return daysFromHourly(await statistics(hass, entity.entity_id, start, now, "hour", ["max"]), days, timeZone);
+}
+function withNewer(read2, handed) {
+  const last = read2[read2.length - 1]?.time ?? -Infinity;
+  return [...read2, ...handed.filter(({ time }) => time > last)];
 }
 async function fetchRate(hass, rateId, hours, now) {
   if (!hass.callWS) {
@@ -2166,6 +2170,14 @@ var CompactRainGaugeCard = class extends i4 {
       (id) => id !== void 0 && previous.states[id] !== this.hass?.states[id]
     );
   }
+  /** Adds the rate's new readings as they come, so a shower between two reads of the history isn't left out of the chart. */
+  willUpdate() {
+    const entity = this.hass?.states[this.config?.hourly_rate_entity ?? ""];
+    const value = valueOf(entity);
+    if (this.rates && entity && value !== null) {
+      this.rates = withNewer(this.rates, [{ time: Date.parse(entity.last_changed), value }]);
+    }
+  }
   updated() {
     if (this.isStale()) {
       void this.refresh();
@@ -2211,7 +2223,7 @@ var CompactRainGaugeCard = class extends i4 {
       ]);
       if (config === this.config) {
         this.days = days;
-        this.rates = rates;
+        this.rates = rates && withNewer(rates, this.rates ?? []);
       }
     } finally {
       this.fetching = false;
@@ -2292,7 +2304,7 @@ var CompactRainGaugeCard = class extends i4 {
       this.gauge(entity, unit, rateEntity, rateUnit, language),
       this.totals(days, unit, language),
       this.dailyChart(days, unit, language),
-      this.rateChart(rateEntity, rateUnit, language)
+      this.rateChart(rateUnit, language)
     ].filter((part) => part !== A);
     return b2`
             <ha-card style=${[this.colours(), this.ownHeight()].filter(Boolean).join("; ")}>
@@ -2490,7 +2502,7 @@ var CompactRainGaugeCard = class extends i4 {
             .empty=${days && items.every((item) => item.value === null) ? this.text("common.no_data") : ""}
         ></compact-rain-gauge-chart>`;
   }
-  rateChart(rateEntity, unit, language) {
+  rateChart(unit, language) {
     const config = this.config;
     const size = this.chartSize("rate");
     if (!config || !size) {
@@ -2500,12 +2512,7 @@ var CompactRainGaugeCard = class extends i4 {
     const hours = this.rateHours();
     const end = Date.now();
     const start = end - hours * HOUR;
-    const points = [...this.rates ?? []];
-    const live = valueOf(rateEntity);
-    const changed = Date.parse(rateEntity?.last_changed ?? "");
-    if (this.rates && live !== null && Number.isFinite(changed) && changed > (points[points.length - 1]?.time ?? 0)) {
-      points.push({ time: changed, value: live });
-    }
+    const points = this.rates ?? [];
     const perHour = unit.includes("/") ? unit : `${unit}/h`;
     const time = dateFormat(language, {
       hour: "numeric",

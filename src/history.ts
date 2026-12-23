@@ -153,6 +153,12 @@ export async function fetchDays(hass: HomeAssistant, entity: HassEntity, count: 
     return daysFromHourly(await statistics(hass, entity.entity_id, start, now, "hour", ["max"]), days, timeZone);
 }
 
+/** The readings the recorder answered with, and after them the newer ones the card was handed, which it hadn't written yet. */
+export function withNewer(read: Point[], handed: Point[]): Point[] {
+    const last = read[read.length - 1]?.time ?? -Infinity;
+    return [...read, ...handed.filter(({ time }) => time > last)];
+}
+
 /** The rate sensor's readings over the last hours. */
 export async function fetchRate(hass: HomeAssistant, rateId: string, hours: number, now: number): Promise<Point[]> {
     if (!hass.callWS) {
